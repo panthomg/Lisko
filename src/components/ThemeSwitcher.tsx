@@ -4,14 +4,17 @@ import { THEMES, type ThemeId } from '../theme';
 interface ThemeSwitcherProps {
   theme: ThemeId;
   onChange: (next: ThemeId) => void;
+  compact?: boolean;
 }
 
-export function ThemeSwitcher({ theme, onChange }: ThemeSwitcherProps) {
+export function ThemeSwitcher({ theme, onChange, compact = false }: ThemeSwitcherProps) {
   return (
     <div
       role="group"
       aria-label="Theme"
-      className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)]"
+      className={`inline-flex items-center rounded-lg bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] ${
+        compact ? 'gap-0.5 p-0.5' : 'gap-1 p-1'
+      }`}
     >
       {THEMES.map((item) => {
         const active = item.id === theme;
@@ -20,9 +23,12 @@ export function ThemeSwitcher({ theme, onChange }: ThemeSwitcherProps) {
             key={item.id}
             type="button"
             onClick={() => onChange(item.id)}
-            title={item.description}
+            title={`${item.name} — ${item.description}`}
+            aria-label={`Switch to ${item.name} theme`}
             aria-pressed={active}
-            className={`inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            className={`inline-flex items-center whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              compact ? 'gap-1 px-2 py-1 rounded-md' : 'gap-2 px-3 py-1.5 text-xs font-medium rounded-md'
+            } ${
               active
                 ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs border border-[var(--border-strong)]'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent'
@@ -37,7 +43,7 @@ export function ThemeSwitcher({ theme, onChange }: ThemeSwitcherProps) {
                 />
               ))}
             </span>
-            <span>{item.name}</span>
+            {!compact && <span>{item.name}</span>}
           </button>
         );
       })}

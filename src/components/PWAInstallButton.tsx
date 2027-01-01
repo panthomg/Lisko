@@ -30,7 +30,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
         }`}
       >
         <MonitorDown className="w-3.5 h-3.5" />
-        Install App
+        Install Player
       </button>
 
       {showGuide && (
@@ -44,7 +44,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold text-[var(--text-primary)]">
-                Install Lisko as a Desktop App
+                Install Lisko Media Player
               </h3>
               <button
                 type="button"
@@ -58,20 +58,23 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
             {isIOS ? (
               <p className="text-sm text-[var(--text-muted)] leading-relaxed">
                 Tap the <strong className="text-[var(--text-primary)]">Share</strong> button in Safari, then choose{' '}
-                <strong className="text-[var(--text-primary)]">Add to Home Screen</strong>.
+                <strong className="text-[var(--text-primary)]">Add to Home Screen</strong>. It will open straight into the media player window with no landing page.
               </p>
             ) : (
               <div className="space-y-2.5 text-sm text-[var(--text-muted)] leading-relaxed">
                 <p>
-                  Lisko runs as a standalone app window with zero terminal setup or dependencies:
+                  Lisko installs as a standalone player window—no address bar, no landing page, no terminal setup:
                 </p>
                 <ol className="list-decimal list-inside space-y-1.5 text-xs text-[var(--text-secondary)]">
                   <li>Open Lisko in Chrome, Edge, or Brave.</li>
                   <li>
                     Click the <strong className="text-[var(--text-primary)]">Install Lisko</strong> icon in the address bar (or menu → Save &amp; Share → Install page as app).
                   </li>
-                  <li>Launch Lisko directly from your Start Menu, Applications folder, or dock.</li>
+                  <li>Launch Lisko directly from your Start Menu, Applications folder, or dock—it opens straight to the player.</li>
                 </ol>
+                <p className="text-xs text-[var(--text-muted)] pt-1">
+                  Need native MKV, HEVC, AV1, or DTS hardware decoding? Grab the Rust source and launcher scripts from the <strong className="text-[var(--text-primary)]">Builds</strong> tab (signed native binaries cannot be compiled inside this browser sandbox).
+                </p>
               </div>
             )}
             <div className="flex justify-end pt-1">

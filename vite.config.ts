@@ -17,12 +17,21 @@ export default defineConfig(() => {
           id: '/',
           name: 'Lisko Media Player',
           short_name: 'Lisko',
-          description: 'Fast media player with 10-band EQ, subtitles, themes, and cross-platform Rust source.',
+          description: 'Fast desktop media player with local video/audio playback, 10-band EQ, subtitles, and fullscreen.',
           theme_color: '#0F2A24',
           background_color: '#0F2A24',
           display: 'standalone',
-          start_url: '/',
+          start_url: '/?mode=app',
           scope: '/',
+          file_handlers: [
+            {
+              action: '/?mode=app',
+              accept: {
+                'video/*': ['.mp4', '.webm', '.mov', '.m4v', '.ogv'],
+                'audio/*': ['.mp3', '.flac', '.wav', '.m4a', '.ogg', '.opus', '.aac'],
+              },
+            },
+          ],
           icons: [
             {
               src: '/pwa-192x192.png',

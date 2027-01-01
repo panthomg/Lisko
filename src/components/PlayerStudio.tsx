@@ -3,6 +3,7 @@ import {
   Camera,
   ChevronLeft,
   ChevronRight,
+  Code2,
   Download,
   FolderOpen,
   Link2,
@@ -30,6 +31,8 @@ import {
 } from 'lucide-react';
 import { DEMO_SIGNAL_TRACKS, EQ_BANDS, EQ_PRESETS, type DemoSignalTrack } from '../utils/demoMedia';
 import { THEME_MAP, type ThemeId } from '../theme';
+import { LiskoLogoMark } from './LiskoLogo';
+import { ThemeSwitcher } from './ThemeSwitcher';
 import {
   DEMO_SUBTITLE_SRT,
   findActiveCue,
@@ -115,11 +118,21 @@ function inferExtLabel(name: string): string {
 
 interface PlayerStudioProps {
   themeId: ThemeId;
+  onThemeChange?: (next: ThemeId) => void;
+  appMode?: boolean;
+  onExitAppMode?: () => void;
   onDownloadZip: () => void;
   onOpenRustSource: () => void;
 }
 
-export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: PlayerStudioProps) {
+export function PlayerStudio({
+  themeId,
+  onThemeChange,
+  appMode = false,
+  onExitAppMode,
+  onDownloadZip,
+  onOpenRustSource,
+}: PlayerStudioProps) {
   const [queue, setQueue] = useState<PlaylistItem[]>(() => buildInitialQueue());
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -750,6 +763,23 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
     [selectTrack, showToast]
   );
 
+  // Support OS "Open with Lisko" file launches when installed as a desktop PWA
+  useEffect(() => {
+    const win = window as unknown as {
+      launchQueue?: {
+        setConsumer: (
+          consumer: (params: { files?: Array<{ getFile: () => Promise<File> }> }) => void
+        ) => void;
+      };
+    };
+    if (!win.launchQueue?.setConsumer) return;
+    win.launchQueue.setConsumer(async (params) => {
+      if (!params.files?.length) return;
+      const loaded = await Promise.all(params.files.map((handle) => handle.getFile()));
+      ingestFiles(loaded);
+    });
+  }, [ingestFiles]);
+
   const handleOpenStreamUrl = useCallback(
     (e: React.FormEvent) => {
       e.preventDefault();
@@ -963,7 +993,13 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
     : 'text-[var(--accent-text)] bg-[var(--accent-soft)]';
 
   return (
-    <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <div
+      className={
+        appMode
+          ? 'h-full w-full flex flex-col overflow-hidden bg-[var(--bg-canvas)]'
+          : 'mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 py-6 space-y-6'
+      }
+    >
       {/* Hidden file pickers */}
       <input
         ref={fileInputRef}
@@ -987,39 +1023,105 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
         }}
       />
 
-      {/* Compact studio intro row */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div className="space-y-1.5 max-w-2xl">
-          <h1 className="text-[clamp(1.65rem,2.6vw,2.35rem)] font-semibold tracking-tight text-[var(--text-primary)] leading-[1.12]">
-            Zero-bloat playback built in Rust.
-          </h1>
-          <p className="text-sm text-[var(--text-muted)] leading-relaxed">
-            Play local video, lossless audio, and SRT/VTT subtitles right here with a live 10-band EQ—or grab the complete Windows, macOS, and Linux Rust source crate for native MKV, HEVC, AV1, and HDR playback.
-          </p>
+      {appMode ? (
+        /* Slim native-style desktop player titlebar (no landing page / marketing chrome) */
+        <div className="h-12 px-3 sm:px-4 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <LiskoLogoMark className="w-3 h-4.5 shrink-0" />
+            <span className="font-display text-sm font-bold tracking-tight text-[var(--text-primary)] shrink-0">
+              Lisko
+            </span>
+            {currentItem && (
+              <span className="hidden sm:inline text-xs font-mono text-[var(--text-muted)] truncate pl-2 border-l border-[var(--border-subtle)]">
+                {currentItem.title}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[var(--accent-fg)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              Open
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowUrlModal(true)}
+              title="Open URL"
+              aria-label="Open media URL"
+              className="inline-flex items-center justify-center h-8 px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-md transition-colors cursor-pointer"
+            >
+              <Link2 className="w-3.5 h-3.5" />
+            </button>
+            {onThemeChange && <ThemeSwitcher theme={themeId} onChange={onThemeChange} compact />}
+            <button
+              type="button"
+              onClick={() => setDrawerOpen((d) => !d)}
+              title="Toggle panel"
+              aria-label="Toggle Queue and EQ panel"
+              className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
+                drawerOpen
+                  ? 'text-[var(--text-primary)] bg-[var(--bg-hover)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+              }`}
+            >
+              <Sliders className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => (onExitAppMode ? onExitAppMode() : onOpenRustSource())}
+              title="Rust source & build guide"
+              aria-label="Open Rust source and build guide"
+              className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+            >
+              <Code2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[var(--bg-canvas)] bg-[var(--text-primary)] hover:opacity-90 rounded-md transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <FolderOpen className="w-3.5 h-3.5" />
-            Open Media
-          </button>
-          <button
-            onClick={() => setShowUrlModal(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-[var(--text-primary)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Link2 className="w-3.5 h-3.5" />
-            Open URL
-          </button>
+      ) : (
+        /* Compact studio intro row (web view only) */
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="space-y-1.5 max-w-2xl">
+            <h1 className="text-[clamp(1.65rem,2.6vw,2.35rem)] font-semibold tracking-tight text-[var(--text-primary)] leading-[1.12]">
+              Zero-bloat playback built in Rust.
+            </h1>
+            <p className="text-sm text-[var(--text-muted)] leading-relaxed">
+              Play local video, lossless audio, and SRT/VTT subtitles right here with a live 10-band EQ—or grab the complete Windows, macOS, and Linux Rust source crate for native MKV, HEVC, AV1, and HDR playback.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[var(--bg-canvas)] bg-[var(--text-primary)] hover:opacity-90 rounded-md transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              Open Media
+            </button>
+            <button
+              onClick={() => setShowUrlModal(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-[var(--text-primary)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              Open URL
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Main player + collapsible studio drawer */}
       <div
-        className={`grid gap-5 items-stretch ${
-          drawerOpen ? 'lg:grid-cols-[minmax(0,1fr)_336px]' : 'grid-cols-1'
-        }`}
+        className={
+          appMode
+            ? `flex-1 min-h-0 grid overflow-hidden ${
+                drawerOpen ? 'lg:grid-cols-[minmax(0,1fr)_336px]' : 'grid-cols-1'
+              }`
+            : `grid gap-5 items-stretch ${
+                drawerOpen ? 'lg:grid-cols-[minmax(0,1fr)_336px]' : 'grid-cols-1'
+              }`
+        }
       >
         {/* Left: Primary Stage & Transport */}
         <section
@@ -1040,9 +1142,13 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
               ? `relative w-screen h-screen bg-black border-0 rounded-none overflow-hidden ${
                   !fsControlsVisible && isPlaying ? 'cursor-none' : ''
                 }`
-              : `flex flex-col bg-[var(--bg-surface)] border rounded-xl overflow-hidden ${
-                  isDragOver ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)]'
-                }`
+              : appMode
+                ? `flex flex-col min-h-0 h-full bg-[var(--bg-surface)] overflow-hidden ${
+                    isDragOver ? 'ring-2 ring-inset ring-[var(--accent)]' : ''
+                  }`
+                : `flex flex-col bg-[var(--bg-surface)] border rounded-xl overflow-hidden ${
+                    isDragOver ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)]'
+                  }`
           }
         >
           {/* Video / Visual viewport */}
@@ -1058,7 +1164,9 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
                 ? `absolute inset-0 bg-black flex items-center justify-center overflow-hidden select-none ${
                     !fsControlsVisible && isPlaying ? 'cursor-none' : 'cursor-pointer'
                   }`
-                : 'relative flex-1 min-h-[340px] sm:min-h-[430px] lg:min-h-[480px] bg-[var(--bg-stage)] flex items-center justify-center overflow-hidden cursor-pointer select-none'
+                : appMode
+                  ? 'relative flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden cursor-pointer select-none'
+                  : 'relative flex-1 min-h-[340px] sm:min-h-[430px] lg:min-h-[480px] bg-[var(--bg-stage)] flex items-center justify-center overflow-hidden cursor-pointer select-none'
             }
           >
             {/* Video Element */}
@@ -1556,7 +1664,13 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
 
         {/* Right: Studio Panel (Queue / 10-band EQ / Picture / Subtitles) */}
         {drawerOpen && (
-          <aside className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl flex flex-col overflow-hidden max-h-[640px]">
+          <aside
+            className={
+              appMode
+                ? 'bg-[var(--bg-surface)] border-t lg:border-t-0 lg:border-l border-[var(--border-subtle)] flex flex-col overflow-hidden min-h-0 h-full'
+                : 'bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl flex flex-col overflow-hidden max-h-[640px]'
+            }
+          >
             {/* Tab bar */}
             <div className="grid grid-cols-4 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-alt)]">
               {(
@@ -1903,38 +2017,40 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
         )}
       </div>
 
-      {/* Keyboard shortcut reference strip (clean unboxed hairline layout) */}
-      <div className="border-t border-[var(--border-subtle)] pt-5 flex flex-wrap items-center justify-between gap-4 text-xs text-[var(--text-muted)]">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 font-mono">
-          <span>
-            <kbd className="text-[var(--text-primary)] font-semibold">Space</kbd> Play / Pause
-          </span>
-          <span>
-            <kbd className="text-[var(--text-primary)] font-semibold">← →</kbd> Seek 5s
-          </span>
-          <span>
-            <kbd className="text-[var(--text-primary)] font-semibold">, .</kbd> Frame Step
-          </span>
-          <span>
-            <kbd className="text-[var(--text-primary)] font-semibold">[ ]</kbd> Speed
-          </span>
-          <span>
-            <kbd className="text-[var(--text-primary)] font-semibold">C</kbd> Subtitles
-          </span>
-          <span>
-            <kbd className="text-[var(--text-primary)] font-semibold">S</kbd> Snapshot
-          </span>
-          <span>
-            <kbd className="text-[var(--text-primary)] font-semibold">F</kbd> Fullscreen
-          </span>
+      {/* Keyboard shortcut reference strip (web view only) */}
+      {!appMode && (
+        <div className="border-t border-[var(--border-subtle)] pt-5 flex flex-wrap items-center justify-between gap-4 text-xs text-[var(--text-muted)]">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 font-mono">
+            <span>
+              <kbd className="text-[var(--text-primary)] font-semibold">Space</kbd> Play / Pause
+            </span>
+            <span>
+              <kbd className="text-[var(--text-primary)] font-semibold">← →</kbd> Seek 5s
+            </span>
+            <span>
+              <kbd className="text-[var(--text-primary)] font-semibold">, .</kbd> Frame Step
+            </span>
+            <span>
+              <kbd className="text-[var(--text-primary)] font-semibold">[ ]</kbd> Speed
+            </span>
+            <span>
+              <kbd className="text-[var(--text-primary)] font-semibold">C</kbd> Subtitles
+            </span>
+            <span>
+              <kbd className="text-[var(--text-primary)] font-semibold">S</kbd> Snapshot
+            </span>
+            <span>
+              <kbd className="text-[var(--text-primary)] font-semibold">F</kbd> Fullscreen
+            </span>
+          </div>
+          <button
+            onClick={onOpenRustSource}
+            className="text-xs font-medium text-[var(--accent-text)] hover:opacity-80 whitespace-nowrap cursor-pointer"
+          >
+            View Rust engine source →
+          </button>
         </div>
-        <button
-          onClick={onOpenRustSource}
-          className="text-xs font-medium text-[var(--accent-text)] hover:opacity-80 whitespace-nowrap cursor-pointer"
-        >
-          View Rust engine source →
-        </button>
-      </div>
+      )}
 
       {/* Open URL Modal */}
       {showUrlModal && (
