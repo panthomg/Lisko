@@ -140,6 +140,7 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
   const [loopA, setLoopA] = useState<number | null>(null);
   const [loopB, setLoopB] = useState<number | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fsControlsVisible, setFsControlsVisible] = useState(true);
   const [isDragOver, setIsDragOver] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('queue');
@@ -187,6 +188,8 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
   const subInputRef = useRef<HTMLInputElement>(null);
   const scrubRef = useRef<HTMLDivElement>(null);
   const objectUrlsRef = useRef<string[]>([]);
+  const lastTimeUpdateRef = useRef(0);
+  const fsHideTimerRef = useRef<number | null>(null);
 
   // Web Audio graph refs
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -472,8 +475,9 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
     };
   }, [currentItem, isPlaying, speed, duration, loopA, loopB, repeatMode, queue.length, startSynth, stopSynth]);
 
-  // Real-time 60fps FFT spectrum analyzer rendered on canvas
+  // FFT spectrum analyzer — runs RAF only while audio/signal is actively playing
   useEffect(() => {
+    if (currentItem?.kind === 'video') return;
     const canvas = spectrumCanvasRef.current;
     if (!canvas) return;
     const ctx2d = canvas.getContext('2d');
@@ -481,14 +485,15 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
 
     const bars = 48;
     const data = new Uint8Array(128);
+    const spec = THEME_MAP[themeId];
     let raf = 0;
 
-    const draw = () => {
+    const drawFrame = (active: boolean) => {
       const { width, height } = canvas;
       ctx2d.clearRect(0, 0, width, height);
 
       const analyser = analyserRef.current;
-      if (analyser && isPlaying) {
+      if (analyser && active) {
         analyser.getByteFrequencyData(data);
       } else {
         data.fill(0);
@@ -499,25 +504,32 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
 
       for (let i = 0; i < bars; i++) {
         const binIndex = Math.floor((i / bars) * (data.length * 0.72));
-        const raw = analyser && isPlaying ? data[binIndex] / 255 : 0.04;
+        const raw = analyser && active ? data[binIndex] / 255 : 0.04;
         const shaped = Math.max(0.04, Math.pow(raw, 1.15));
         const barHeight = Math.round(shaped * (height - 4));
         const x = i * (barWidth + gap);
         const y = height - barHeight;
 
-        const spec = THEME_MAP[themeId];
-        ctx2d.fillStyle = !isPlaying
+        ctx2d.fillStyle = !active
           ? spec.barIdle
           : shaped > 0.68
             ? spec.barPeak
             : spec.barBase;
         ctx2d.fillRect(x, y, barWidth, barHeight);
       }
-
-      raf = requestAnimationFrame(draw);
     };
 
-    raf = requestAnimationFrame(draw);
+    if (!isPlaying) {
+      drawFrame(false);
+      return;
+    }
+
+    const tick = () => {
+      drawFrame(true);
+      raf = requestAnimationFrame(tick);
+    };
+
+    raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [isPlaying, currentItem?.kind, themeId]);
 
@@ -528,18 +540,59 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
     setDetectedDims(null);
     setLoopA(null);
     setLoopB(null);
+    lastTimeUpdateRef.current = 0;
     setCurrentTime(0);
     if (currentItem) {
       setDuration(currentItem.durationSecs || 0);
     }
   }, [currentItem?.id]);
 
+  const scheduleFsHide = useCallback(() => {
+    if (fsHideTimerRef.current !== null) {
+      window.clearTimeout(fsHideTimerRef.current);
+      fsHideTimerRef.current = null;
+    }
+    setFsControlsVisible(true);
+    if (isFullscreen && isPlaying) {
+      fsHideTimerRef.current = window.setTimeout(() => {
+        setFsControlsVisible(false);
+      }, 2500);
+    }
+  }, [isFullscreen, isPlaying]);
+
   // Fullscreen change listener
   useEffect(() => {
-    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onFsChange = () => {
+      const fs = Boolean(document.fullscreenElement);
+      setIsFullscreen(fs);
+      setFsControlsVisible(true);
+      if (!fs && fsHideTimerRef.current !== null) {
+        window.clearTimeout(fsHideTimerRef.current);
+        fsHideTimerRef.current = null;
+      }
+    };
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
+
+  // Auto-hide fullscreen transport bar after inactivity while playing
+  useEffect(() => {
+    if (!isFullscreen || !isPlaying) {
+      if (fsHideTimerRef.current !== null) {
+        window.clearTimeout(fsHideTimerRef.current);
+        fsHideTimerRef.current = null;
+      }
+      setFsControlsVisible(true);
+      return;
+    }
+    scheduleFsHide();
+    return () => {
+      if (fsHideTimerRef.current !== null) {
+        window.clearTimeout(fsHideTimerRef.current);
+        fsHideTimerRef.current = null;
+      }
+    };
+  }, [isFullscreen, isPlaying, scheduleFsHide]);
 
   const getActiveMediaEl = useCallback((): HTMLMediaElement | null => {
     if (currentItem?.kind === 'video') return videoRef.current;
@@ -577,6 +630,7 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
   const seekTo = useCallback(
     (targetSecs: number) => {
       const clamped = Math.max(0, Math.min(duration || 0, targetSecs));
+      lastTimeUpdateRef.current = clamped;
       setCurrentTime(clamped);
       const el = getActiveMediaEl();
       if (el) el.currentTime = clamped;
@@ -867,19 +921,46 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [currentTime, handleSnapshot, seekTo, stepFrame, toggleFullscreen, togglePlay]);
 
+  const isDefaultFilter =
+    picture.brightness === 100 &&
+    picture.contrast === 100 &&
+    picture.saturation === 100 &&
+    picture.hue === 0;
   const filterCss = `brightness(${picture.brightness}%) contrast(${picture.contrast}%) saturate(${picture.saturation}%) hue-rotate(${picture.hue}deg)`;
   const objectFitClass =
     picture.aspect === 'fill' ? 'object-cover' : 'object-contain';
   const aspectStyle: React.CSSProperties =
-    picture.aspect === '16/9'
-      ? { aspectRatio: '16 / 9' }
-      : picture.aspect === '4/3'
-        ? { aspectRatio: '4 / 3' }
-        : picture.aspect === '21/9'
-          ? { aspectRatio: '21 / 9' }
-          : {};
+    isFullscreen
+      ? {}
+      : picture.aspect === '16/9'
+        ? { aspectRatio: '16 / 9' }
+        : picture.aspect === '4/3'
+          ? { aspectRatio: '4 / 3' }
+          : picture.aspect === '21/9'
+            ? { aspectRatio: '21 / 9' }
+            : {};
+
+  const videoStyle: React.CSSProperties = {
+    ...(isDefaultFilter ? {} : { filter: filterCss }),
+    ...(picture.rotation === 0 ? {} : { transform: `rotate(${picture.rotation}deg)` }),
+    ...aspectStyle,
+  };
+
+  const posterStyle: React.CSSProperties = {
+    ...(isDefaultFilter ? {} : { filter: filterCss }),
+    ...(picture.rotation === 0 ? {} : { transform: `rotate(${picture.rotation}deg)` }),
+  };
 
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const ctrlMutedClass = isFullscreen
+    ? 'text-white/75 hover:text-white hover:bg-white/15'
+    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]';
+  const ctrlSecondaryClass = isFullscreen
+    ? 'text-white/85 hover:text-white hover:bg-white/15'
+    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]';
+  const ctrlActiveClass = isFullscreen
+    ? 'bg-white/20 text-white'
+    : 'text-[var(--accent-text)] bg-[var(--accent-soft)]';
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 py-6 space-y-6">
@@ -943,6 +1024,7 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
         {/* Left: Primary Stage & Transport */}
         <section
           ref={stageRef}
+          onMouseMove={isFullscreen ? scheduleFsHide : undefined}
           onDragOver={(e) => {
             e.preventDefault();
             setIsDragOver(true);
@@ -953,18 +1035,31 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
             setIsDragOver(false);
             if (e.dataTransfer.files?.length) ingestFiles(e.dataTransfer.files);
           }}
-          className={`flex flex-col bg-[var(--bg-surface)] border rounded-xl overflow-hidden transition-colors ${
-            isDragOver ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)]'
-          }`}
+          className={
+            isFullscreen
+              ? `relative w-screen h-screen bg-black border-0 rounded-none overflow-hidden ${
+                  !fsControlsVisible && isPlaying ? 'cursor-none' : ''
+                }`
+              : `flex flex-col bg-[var(--bg-surface)] border rounded-xl overflow-hidden ${
+                  isDragOver ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)]'
+                }`
+          }
         >
           {/* Video / Visual viewport */}
           <div
             onDoubleClick={toggleFullscreen}
             onClick={(e) => {
               if ((e.target as HTMLElement).closest('button')) return;
+              if (isFullscreen) scheduleFsHide();
               togglePlay();
             }}
-            className="relative flex-1 min-h-[340px] sm:min-h-[430px] lg:min-h-[480px] bg-[var(--bg-stage)] flex items-center justify-center overflow-hidden cursor-pointer select-none"
+            className={
+              isFullscreen
+                ? `absolute inset-0 bg-black flex items-center justify-center overflow-hidden select-none ${
+                    !fsControlsVisible && isPlaying ? 'cursor-none' : 'cursor-pointer'
+                  }`
+                : 'relative flex-1 min-h-[340px] sm:min-h-[430px] lg:min-h-[480px] bg-[var(--bg-stage)] flex items-center justify-center overflow-hidden cursor-pointer select-none'
+            }
           >
             {/* Video Element */}
             {currentItem?.kind === 'video' && currentItem.src && (
@@ -973,13 +1068,10 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
                 key={currentItem.id}
                 src={currentItem.src}
                 playsInline
+                preload="auto"
                 crossOrigin="anonymous"
-                style={{
-                  filter: filterCss,
-                  transform: `rotate(${picture.rotation}deg)`,
-                  ...aspectStyle,
-                }}
-                className={`w-full h-full max-h-[68vh] ${objectFitClass} transition-transform duration-200`}
+                style={videoStyle}
+                className={`w-full h-full ${isFullscreen ? 'max-h-none' : 'max-h-[68vh]'} ${objectFitClass}`}
                 onLoadedMetadata={(e) => {
                   const v = e.currentTarget;
                   setDuration(v.duration || 0);
@@ -991,10 +1083,14 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
                   const t = e.currentTarget.currentTime;
                   if (loopA !== null && loopB !== null && loopB > loopA && t >= loopB) {
                     e.currentTarget.currentTime = loopA;
+                    lastTimeUpdateRef.current = loopA;
                     setCurrentTime(loopA);
                     return;
                   }
-                  setCurrentTime(t);
+                  if (Math.abs(t - lastTimeUpdateRef.current) >= 0.12) {
+                    lastTimeUpdateRef.current = t;
+                    setCurrentTime(t);
+                  }
                 }}
                 onEnded={() => {
                   if (repeatMode === 'one') {
@@ -1027,10 +1123,14 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
                   const t = e.currentTarget.currentTime;
                   if (loopA !== null && loopB !== null && loopB > loopA && t >= loopB) {
                     e.currentTarget.currentTime = loopA;
+                    lastTimeUpdateRef.current = loopA;
                     setCurrentTime(loopA);
                     return;
                   }
-                  setCurrentTime(t);
+                  if (Math.abs(t - lastTimeUpdateRef.current) >= 0.12) {
+                    lastTimeUpdateRef.current = t;
+                    setCurrentTime(t);
+                  }
                 }}
                 onEnded={() => {
                   if (repeatMode === 'one') {
@@ -1058,11 +1158,8 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
                     alt={currentItem.title}
                     referrerPolicy="no-referrer"
                     onError={() => setPosterFailed(true)}
-                    style={{
-                      filter: filterCss,
-                      transform: `rotate(${picture.rotation}deg) scale(${isPlaying ? 1.03 : 1})`,
-                    }}
-                    className="w-full h-full object-cover transition-transform duration-700"
+                    style={posterStyle}
+                    className="w-full h-full object-cover"
                   />
                 ) : (
                   <div className="w-full h-full bg-[var(--bg-stage)]" />
@@ -1108,7 +1205,9 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
             {/* Live Subtitle Overlay */}
             {activeCue && (
               <div
-                className="pointer-events-none absolute inset-x-6 bottom-6 sm:bottom-8 z-20 flex justify-center text-center"
+                className={`pointer-events-none absolute inset-x-6 z-20 flex justify-center text-center transition-[bottom] duration-200 ${
+                  isFullscreen && fsControlsVisible ? 'bottom-28' : 'bottom-6 sm:bottom-8'
+                }`}
                 style={{ fontSize: `${Math.round(16 * subtitleScale)}px` }}
               >
                 <span className="max-w-2xl px-3.5 py-1.5 rounded bg-black/78 text-white font-medium leading-snug whitespace-pre-line shadow-lg">
@@ -1171,11 +1270,25 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
             )}
           </div>
 
-          {/* Transport Bar */}
-          <div className="bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] px-4 sm:px-5 pt-3 pb-4 space-y-3">
+          {/* Transport Bar (auto-hiding overlay in fullscreen) */}
+          <div
+            className={
+              isFullscreen
+                ? `absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/92 via-black/72 to-transparent px-5 sm:px-8 pt-10 pb-5 space-y-3 transition-opacity duration-200 ${
+                    fsControlsVisible || !isPlaying
+                      ? 'opacity-100'
+                      : 'opacity-0 pointer-events-none'
+                  }`
+                : 'bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] px-4 sm:px-5 pt-3 pb-4 space-y-3'
+            }
+          >
             {/* Scrubber with A-B loop marker and hover time preview */}
             <div className="flex items-center gap-3">
-              <span className="font-mono text-xs text-[var(--text-primary)] tabular-nums w-12 shrink-0">
+              <span
+                className={`font-mono text-xs tabular-nums w-12 shrink-0 ${
+                  isFullscreen ? 'text-white' : 'text-[var(--text-primary)]'
+                }`}
+              >
                 {formatTimecode(currentTime)}
               </span>
 
@@ -1200,7 +1313,11 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
                 onMouseLeave={() => setHoverSeek(null)}
                 className="relative flex-1 h-5 flex items-center cursor-pointer group"
               >
-                <div className="w-full h-1.5 rounded-full bg-[var(--slider-track)] overflow-hidden relative">
+                <div
+                  className={`w-full h-1.5 rounded-full overflow-hidden relative ${
+                    isFullscreen ? 'bg-white/25' : 'bg-[var(--slider-track)]'
+                  }`}
+                >
                   {/* A-B loop highlight */}
                   {loopA !== null && duration > 0 && (
                     <div
@@ -1233,7 +1350,11 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
                 )}
               </div>
 
-              <span className="font-mono text-xs text-[var(--text-muted)] tabular-nums w-12 text-right shrink-0">
+              <span
+                className={`font-mono text-xs tabular-nums w-12 text-right shrink-0 ${
+                  isFullscreen ? 'text-white/75' : 'text-[var(--text-muted)]'
+                }`}
+              >
                 {formatTimecode(duration)}
               </span>
             </div>
@@ -1246,7 +1367,7 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
                   onClick={playPrev}
                   title="Previous track"
                   aria-label="Previous track"
-                  className="w-9 h-9 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                  className={`w-9 h-9 rounded-md flex items-center justify-center transition-colors cursor-pointer ${ctrlSecondaryClass}`}
                 >
                   <SkipBack className="w-4 h-4" />
                 </button>
@@ -1254,7 +1375,7 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
                   onClick={() => stepFrame(-1)}
                   title="Step frame back (,)"
                   aria-label="Step frame back"
-                  className="w-8 h-9 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                  className={`w-8 h-9 rounded-md flex items-center justify-center transition-colors cursor-pointer ${ctrlMutedClass}`}
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -1270,7 +1391,7 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
                   onClick={() => stepFrame(1)}
                   title="Step frame forward (.)"
                   aria-label="Step frame forward"
-                  className="w-8 h-9 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                  className={`w-8 h-9 rounded-md flex items-center justify-center transition-colors cursor-pointer ${ctrlMutedClass}`}
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -1278,21 +1399,25 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
                   onClick={playNext}
                   title="Next track"
                   aria-label="Next track"
-                  className="w-9 h-9 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                  className={`w-9 h-9 rounded-md flex items-center justify-center transition-colors cursor-pointer ${ctrlSecondaryClass}`}
                 >
                   <SkipForward className="w-4 h-4" />
                 </button>
 
                 {/* Volume */}
-                <div className="flex items-center gap-2 ml-2 pl-2 border-l border-[var(--border-subtle)]">
+                <div
+                  className={`flex items-center gap-2 ml-2 pl-2 border-l ${
+                    isFullscreen ? 'border-white/20' : 'border-[var(--border-subtle)]'
+                  }`}
+                >
                   <button
                     onClick={() => setMuted((m) => !m)}
                     title="Mute (M)"
                     aria-label={muted ? 'Unmute' : 'Mute'}
-                    className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                    className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${ctrlSecondaryClass}`}
                   >
                     {muted || volume === 0 ? (
-                      <VolumeX className="w-4 h-4 text-[var(--accent-text)]" />
+                      <VolumeX className="w-4 h-4 text-[var(--accent)]" />
                     ) : (
                       <Volume2 className="w-4 h-4" />
                     )}
@@ -1320,10 +1445,14 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
                   aria-label="Playback speed"
                   value={speed}
                   onChange={(e) => setSpeed(Number(e.target.value))}
-                  className="h-8 px-2 rounded-md bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] text-xs font-mono tabular-nums text-[var(--text-primary)] hover:border-[var(--border-strong)] cursor-pointer"
+                  className={`h-8 px-2 rounded-md border text-xs font-mono tabular-nums cursor-pointer ${
+                    isFullscreen
+                      ? 'bg-black/60 border-white/25 text-white hover:border-white/50'
+                      : 'bg-[var(--bg-surface-alt)] border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+                  }`}
                 >
                   {SPEED_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
+                    <option key={opt} value={opt} className="bg-neutral-900 text-white">
                       {opt}x
                     </option>
                   ))}
@@ -1333,9 +1462,7 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
                   onClick={cycleABLoop}
                   title="Set A–B Loop"
                   className={`h-8 px-2.5 rounded-md text-xs font-mono whitespace-nowrap transition-colors cursor-pointer ${
-                    loopA !== null
-                      ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                    loopA !== null ? `${ctrlActiveClass} font-semibold` : ctrlMutedClass
                   }`}
                 >
                   {loopA !== null && loopB !== null ? 'A–B' : loopA !== null ? 'A…' : 'A–B'}
@@ -1346,9 +1473,7 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
                   title="Shuffle"
                   aria-label="Toggle shuffle"
                   className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
-                    shuffle
-                      ? 'text-[var(--accent-text)] bg-[var(--accent-soft)]'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                    shuffle ? ctrlActiveClass : ctrlMutedClass
                   }`}
                 >
                   <Shuffle className="w-3.5 h-3.5" />
@@ -1361,9 +1486,7 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
                   title={`Repeat: ${repeatMode}`}
                   aria-label={`Repeat mode ${repeatMode}`}
                   className={`h-8 px-2 rounded-md inline-flex items-center gap-1 text-[11px] font-mono transition-colors cursor-pointer ${
-                    repeatMode !== 'off'
-                      ? 'text-[var(--accent-text)] bg-[var(--accent-soft)]'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                    repeatMode !== 'off' ? ctrlActiveClass : ctrlMutedClass
                   }`}
                 >
                   <Repeat className="w-3.5 h-3.5" />
@@ -1375,9 +1498,7 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
                   title="Toggle subtitles (C)"
                   aria-label="Toggle subtitles"
                   className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
-                    subtitlesEnabled
-                      ? 'text-[var(--accent-text)] bg-[var(--accent-soft)]'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                    subtitlesEnabled ? ctrlActiveClass : ctrlMutedClass
                   }`}
                 >
                   <Subtitles className="w-3.5 h-3.5" />
@@ -1387,7 +1508,7 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
                   onClick={handleSnapshot}
                   title="Save frame PNG (S)"
                   aria-label="Save frame snapshot"
-                  className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                  className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${ctrlMutedClass}`}
                 >
                   <Camera className="w-3.5 h-3.5" />
                 </button>
@@ -1396,29 +1517,31 @@ export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: Playe
                   onClick={togglePiP}
                   title="Picture in Picture"
                   aria-label="Picture in Picture"
-                  className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                  className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${ctrlMutedClass}`}
                 >
                   <PictureInPicture2 className="w-3.5 h-3.5" />
                 </button>
 
-                <button
-                  onClick={() => setDrawerOpen((d) => !d)}
-                  title="Toggle studio panel"
-                  aria-label="Toggle studio panel"
-                  className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
-                    drawerOpen
-                      ? 'text-[var(--text-primary)] bg-[var(--bg-hover)]'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-                  }`}
-                >
-                  <Sliders className="w-3.5 h-3.5" />
-                </button>
+                {!isFullscreen && (
+                  <button
+                    onClick={() => setDrawerOpen((d) => !d)}
+                    title="Toggle studio panel"
+                    aria-label="Toggle studio panel"
+                    className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
+                      drawerOpen
+                        ? 'text-[var(--text-primary)] bg-[var(--bg-hover)]'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    <Sliders className="w-3.5 h-3.5" />
+                  </button>
+                )}
 
                 <button
                   onClick={toggleFullscreen}
                   title="Fullscreen (F)"
                   aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-                  className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                  className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${ctrlMutedClass}`}
                 >
                   {isFullscreen ? (
                     <Minimize2 className="w-3.5 h-3.5" />

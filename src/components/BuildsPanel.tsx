@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Check, Copy, Download, Terminal } from 'lucide-react';
+import { Check, Copy, Download, Monitor, Terminal } from 'lucide-react';
 import { BUILD_TARGETS } from '../data/codecMatrix';
 import { RUST_PROJECT_FILES } from '../data/rustProject';
 import { downloadSingleFile } from '../utils/zipDownload';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface BuildsPanelProps {
   onDownloadZip: () => void;
@@ -11,16 +12,22 @@ interface BuildsPanelProps {
 const INSTALLER_MAP = {
   Windows: {
     scriptPath: 'scripts/install-windows.ps1',
+    launcherPath: 'scripts/Install-Lisko-Windows.cmd',
+    launcherHint: 'Extract the ZIP and double-click scripts\\Install-Lisko-Windows.cmd.',
     runCmd: 'powershell -ExecutionPolicy Bypass -File .\\scripts\\install-windows.ps1',
     output: 'Installs Lisko.exe + FFmpeg DLLs into %LOCALAPPDATA%\\Lisko and adds a Start Menu shortcut.',
   },
   macOS: {
     scriptPath: 'scripts/install-macos.sh',
+    launcherPath: 'scripts/Install-Lisko-macOS.command',
+    launcherHint: 'Extract the ZIP and double-click scripts/Install-Lisko-macOS.command.',
     runCmd: 'bash ./scripts/install-macos.sh',
     output: 'Builds and installs a native Lisko.app bundle into /Applications.',
   },
   Linux: {
     scriptPath: 'scripts/install-linux.sh',
+    launcherPath: null,
+    launcherHint: 'Extract the ZIP and run install-linux.sh once in Terminal.',
     runCmd: 'bash ./scripts/install-linux.sh',
     output: 'Installs /usr/local/bin/lisko and adds a desktop application launcher.',
   },
@@ -33,6 +40,9 @@ export function BuildsPanel({ onDownloadZip }: BuildsPanelProps) {
   const active = BUILD_TARGETS.find((t) => t.triple === selectedTriple) ?? BUILD_TARGETS[0];
   const installerInfo = INSTALLER_MAP[active.os];
   const installerFile = RUST_PROJECT_FILES.find((f) => f.path === installerInfo.scriptPath);
+  const launcherFile = installerInfo.launcherPath
+    ? RUST_PROJECT_FILES.find((f) => f.path === installerInfo.launcherPath)
+    : undefined;
 
   const copyText = (id: string, text: string) => {
     navigator.clipboard?.writeText(text).then(() => {
@@ -46,23 +56,46 @@ export function BuildsPanel({ onDownloadZip }: BuildsPanelProps) {
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="space-y-2 max-w-2xl">
           <h1 className="text-[clamp(1.75rem,3vw,2.5rem)] font-semibold tracking-tight text-[var(--text-primary)] leading-[1.12]">
-            Native Installers & Builds
+            Install Lisko
           </h1>
           <p className="text-sm text-[var(--text-muted)] leading-relaxed">
-            Pre-compiled <span className="font-mono text-[var(--text-primary)]">.exe</span>,{' '}
-            <span className="font-mono text-[var(--text-primary)]">.dmg</span>, and Linux binaries cannot be
-            built inside this browser sandbox. Use the one-command installer scripts below inside
-            the extracted source archive—or push a tag to GitHub to have the included workflow
-            automatically package installers for Windows, macOS, and Linux.
+            Install the standalone desktop web app in one click below—no terminal or build tools
+            required. For the native Rust engine (MKV, HEVC, AV1, HDR), signed{' '}
+            <span className="font-mono text-[var(--text-primary)]">.exe</span> and{' '}
+            <span className="font-mono text-[var(--text-primary)]">.dmg</span> binaries cannot be
+            compiled inside this browser sandbox, so use the double-click launcher scripts inside
+            the source archive or push a tag to GitHub Actions.
           </p>
         </div>
         <button
           onClick={onDownloadZip}
-          className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-[var(--accent-fg)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-[var(--text-primary)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-strong)] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Download className="w-4 h-4" />
-          Download Source & Installers
+          Download Source &amp; Launchers
         </button>
+      </div>
+
+      {/* Zero-terminal one-click desktop app card */}
+      <div className="bg-[var(--bg-elevated)] border border-[var(--accent)] rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+        <div className="flex items-start gap-4">
+          <div className="w-10 h-10 rounded-lg bg-[var(--accent-soft)] flex items-center justify-center shrink-0">
+            <Monitor className="w-5 h-5 text-[var(--accent-text)]" />
+          </div>
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold text-[var(--text-primary)]">
+              One-Click Desktop App (Recommended)
+            </h2>
+            <p className="text-xs text-[var(--text-muted)] leading-relaxed max-w-xl">
+              Installs Lisko as an offline-ready standalone window on Windows, macOS, Linux, or
+              mobile—complete with local video/audio playback, 10-band EQ, SRT/VTT subtitles, and
+              true fullscreen. Zero terminal commands.
+            </p>
+          </div>
+        </div>
+        <div className="shrink-0">
+          <PWAInstallButton />
+        </div>
       </div>
 
       {/* Platform target selector grid */}
@@ -94,28 +127,41 @@ export function BuildsPanel({ onDownloadZip }: BuildsPanelProps) {
         })}
       </div>
 
-      {/* One-command installer box */}
+      {/* Native Rust installer box */}
       <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <h2 className="text-base font-semibold text-[var(--text-primary)]">
-              One-Command Installer for {active.os}
+              Native Rust Installer for {active.os}
             </h2>
-            <p className="text-xs text-[var(--text-muted)]">{installerInfo.output}</p>
+            <p className="text-xs text-[var(--text-muted)]">
+              {installerInfo.launcherHint} {installerInfo.output}
+            </p>
           </div>
-          {installerFile && (
-            <button
-              onClick={() => downloadSingleFile(installerFile)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md bg-[var(--bg-elevated)] hover:opacity-90 border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Download {installerInfo.scriptPath.split('/').pop()}
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {launcherFile && (
+              <button
+                onClick={() => downloadSingleFile(launcherFile)}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-[var(--accent-fg)] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download {launcherFile.path.split('/').pop()}
+              </button>
+            )}
+            {installerFile && (
+              <button
+                onClick={() => downloadSingleFile(installerFile)}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md bg-[var(--bg-elevated)] hover:opacity-90 border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download {installerInfo.scriptPath.split('/').pop()}
+              </button>
+            )}
+          </div>
         </div>
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-            <span>Run inside the extracted lisko-player/ folder</span>
+            <span>Or run manually inside the extracted lisko-player/ folder</span>
             <button
               onClick={() => copyText('installer', installerInfo.runCmd)}
               className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"

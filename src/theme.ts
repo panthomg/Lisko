@@ -81,6 +81,10 @@ export function applyTheme(themeId: ThemeId) {
   const root = document.documentElement;
   root.dataset.theme = themeId;
   root.classList.toggle('dark', spec.isDark);
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute('content', spec.canvasBg);
+  }
   try {
     localStorage.setItem(THEME_STORAGE_KEY, themeId);
   } catch {

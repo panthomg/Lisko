@@ -1644,6 +1644,35 @@ jobs:
 `,
   },
   {
+    path: 'scripts/Install-Lisko-Windows.cmd',
+    language: 'shell',
+    category: 'UI & Build',
+    summary: 'Double-click Windows launcher that runs install-windows.ps1 without typing PowerShell commands.',
+    content: `@echo off
+setlocal
+title Lisko Installer
+echo Starting Lisko installer for Windows...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-windows.ps1"
+if errorlevel 1 (
+  echo.
+  echo Installation paused due to an error. Press any key to close.
+  pause >nul
+)
+`,
+  },
+  {
+    path: 'scripts/Install-Lisko-macOS.command',
+    language: 'shell',
+    category: 'UI & Build',
+    summary: 'Double-click macOS Finder launcher that runs install-macos.sh in Terminal.',
+    content: `#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+bash scripts/install-macos.sh
+read -r -p "Press Enter to close this window..."
+`,
+  },
+  {
     path: 'scripts/install-windows.ps1',
     language: 'shell',
     category: 'UI & Build',
@@ -1657,7 +1686,7 @@ Write-Host "==> Lisko Installer for Windows" -ForegroundColor Cyan
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
     Write-Host "Installing Rust via winget..."
     winget install --id Rustlang.Rustup -e --accept-source-agreements --accept-package-agreements
-    $env:Path += ";$env:USERPROFILE\.cargo\bin"
+    $env:Path += ";$env:USERPROFILE\\.cargo\\bin"
 }
 
 # 2. Check Visual Studio C++ Build Tools & vcpkg
@@ -1665,36 +1694,36 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements
 }
 
-$VcpkgRoot = if ($env:VCPKG_ROOT) { $env:VCPKG_ROOT } else { "C:\vcpkg" }
+$VcpkgRoot = if ($env:VCPKG_ROOT) { $env:VCPKG_ROOT } else { "C:\\vcpkg" }
 if (-not (Test-Path $VcpkgRoot)) {
     Write-Host "Cloning vcpkg to $VcpkgRoot..."
     git clone https://github.com/microsoft/vcpkg.git $VcpkgRoot
-    & "$VcpkgRoot\bootstrap-vcpkg.bat"
+    & "$VcpkgRoot\\bootstrap-vcpkg.bat"
 }
 
 Write-Host "Installing FFmpeg via vcpkg (first run may take several minutes)..."
-& "$VcpkgRoot\vcpkg.exe" install ffmpeg:x64-windows
+& "$VcpkgRoot\\vcpkg.exe" install ffmpeg:x64-windows
 $env:VCPKG_ROOT = $VcpkgRoot
 
 # 3. Compile optimized release binary
 Write-Host "Building Lisko (release)..."
 cargo build --release
 
-# 4. Install to %LOCALAPPDATA%\Lisko and create Start Menu shortcut
-$InstallDir = "$env:LOCALAPPDATA\Lisko"
+# 4. Install to %LOCALAPPDATA%\\Lisko and create Start Menu shortcut
+$InstallDir = "$env:LOCALAPPDATA\\Lisko"
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-Copy-Item "target\release\lisko-player.exe" "$InstallDir\Lisko.exe" -Force
-Copy-Item "$VcpkgRoot\installed\x64-windows\bin\*.dll" $InstallDir -Force -ErrorAction SilentlyContinue
+Copy-Item "target\\release\\lisko-player.exe" "$InstallDir\\Lisko.exe" -Force
+Copy-Item "$VcpkgRoot\\installed\\x64-windows\\bin\\*.dll" $InstallDir -Force -ErrorAction SilentlyContinue
 
 $WshShell = New-Object -ComObject WScript.Shell
-$ShortcutPath = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Lisko.lnk"
+$ShortcutPath = "$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\\Lisko.lnk"
 $Shortcut = $WshShell.CreateShortcut($ShortcutPath)
-$Shortcut.TargetPath = "$InstallDir\Lisko.exe"
+$Shortcut.TargetPath = "$InstallDir\\Lisko.exe"
 $Shortcut.WorkingDirectory = $InstallDir
 $Shortcut.Description = "Lisko Media Player"
 $Shortcut.Save()
 
-Write-Host "Installed Lisko to $InstallDir\Lisko.exe and added Start Menu shortcut." -ForegroundColor Green
+Write-Host "Installed Lisko to $InstallDir\\Lisko.exe and added Start Menu shortcut." -ForegroundColor Green
 `,
   },
   {

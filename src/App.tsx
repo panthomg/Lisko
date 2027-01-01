@@ -6,6 +6,7 @@ import { FormatMatrix } from './components/FormatMatrix';
 import { BuildsPanel } from './components/BuildsPanel';
 import { LiskoLogoMark } from './components/LiskoLogo';
 import { ThemeSwitcher } from './components/ThemeSwitcher';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { applyTheme, loadSavedTheme, type ThemeId } from './theme';
 import { downloadRustProjectZip } from './utils/zipDownload';
 
@@ -40,10 +41,10 @@ export default function App() {
   }, [notice]);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors duration-200">
-      {/* Top Bar Contract: exactly 3 zones separated by gap-8 */}
-      <header className="sticky top-0 z-40 h-16 bg-[var(--bg-header)] backdrop-blur-md border-b border-[var(--border-subtle)]">
-        <div className="mx-auto max-w-[1440px] h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-8">
+    <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Top Bar Contract: exactly 3 clean zones with no scrolling artifact */}
+      <header className="sticky top-0 z-40 h-16 bg-[var(--bg-canvas)] border-b border-[var(--border-subtle)]">
+        <div className="mx-auto max-w-[1440px] h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 sm:gap-8">
           {/* Zone 1: Brand mark & wordmark */}
           <button
             type="button"
@@ -57,7 +58,7 @@ export default function App() {
           {/* Zone 2: 4 clean single-line navigation links */}
           <nav
             aria-label="Primary navigation"
-            className="flex items-center gap-5 sm:gap-7 overflow-x-auto"
+            className="flex items-center gap-3.5 sm:gap-7"
           >
             {NAV_ITEMS.map((item) => {
               const active = view === item.id;
@@ -66,7 +67,7 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setView(item.id)}
-                  className={`relative py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  className={`relative py-2 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     active
                       ? 'text-[var(--text-primary)]'
                       : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -85,7 +86,7 @@ export default function App() {
           <button
             type="button"
             onClick={handleDownloadZip}
-            className="hidden sm:inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[var(--accent-fg)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden md:inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[var(--accent-fg)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             Download Source
@@ -93,13 +94,16 @@ export default function App() {
         </div>
       </header>
 
-      {/* Compact workspace toolbar hosting the 3-theme selector */}
+      {/* Compact workspace toolbar hosting one-click app install & 3-theme selector */}
       <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
         <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs text-[var(--text-muted)]">
-            Theme
-          </span>
-          <ThemeSwitcher theme={theme} onChange={setTheme} />
+          <div className="flex items-center gap-3">
+            <PWAInstallButton compact />
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-[var(--text-muted)] hidden sm:inline">Theme</span>
+            <ThemeSwitcher theme={theme} onChange={setTheme} />
+          </div>
         </div>
       </div>
 
