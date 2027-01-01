@@ -1,6 +1,6 @@
 export interface ProjectFile {
   path: string;
-  language: 'toml' | 'rust' | 'wgsl' | 'yaml' | 'markdown';
+  language: 'toml' | 'rust' | 'wgsl' | 'yaml' | 'markdown' | 'shell';
   category: 'Core' | 'Engine' | 'Platform' | 'Shaders' | 'UI & Build';
   summary: string;
   content: string;
@@ -1534,34 +1534,37 @@ impl HudState {
     path: '.github/workflows/release.yml',
     language: 'yaml',
     category: 'UI & Build',
-    summary: 'CI matrix compiling optimized native Rust binaries for Windows, macOS (Apple Silicon & Intel), and Linux.',
-    content: `name: Release Binaries
+    summary: 'CI matrix building and packaging native installers/bundles for Windows (.zip), macOS (.dmg), and Linux (.tar.gz).',
+    content: `name: Release Installers
 
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 jobs:
-  build:
+  package:
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            artifact: lisko-windows-x64.exe
+            artifact: Lisko-windows-x64-portable.zip
           - os: macos-latest
             target: aarch64-apple-darwin
-            artifact: lisko-macos-arm64
+            artifact: Lisko-macos-arm64.dmg
           - os: macos-13
             target: x86_64-apple-darwin
-            artifact: lisko-macos-x64
+            artifact: Lisko-macos-x64.dmg
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            artifact: lisko-linux-x64
+            artifact: Lisko-linux-x64.tar.gz
 
     runs-on: \${{ matrix.os }}
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1572,20 +1575,224 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libasound2-dev pkg-config clang
+          sudo apt-get install -y libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libasound2-dev libxkbcommon-dev libwayland-dev pkg-config clang
 
       - name: Install macOS media dependencies
         if: runner.os == 'macOS'
         run: brew install ffmpeg pkg-config
 
+      - name: Install Windows FFmpeg via vcpkg
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          vcpkg install ffmpeg:x64-windows
+          echo "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV
+
       - name: Build release binary
         run: cargo build --release --target \${{ matrix.target }}
 
-      - name: Upload release artifact
+      - name: Package Windows portable archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/Lisko | Out-Null
+          Copy-Item target/\${{ matrix.target }}/release/lisko-player.exe dist/Lisko/Lisko.exe
+          Copy-Item "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/bin/*.dll" dist/Lisko/ -ErrorAction SilentlyContinue
+          Compress-Archive -Path dist/Lisko/* -DestinationPath \${{ matrix.artifact }}
+
+      - name: Package macOS .dmg app bundle
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p dist/Lisko.app/Contents/MacOS
+          cp target/\${{ matrix.target }}/release/lisko-player dist/Lisko.app/Contents/MacOS/Lisko
+          chmod +x dist/Lisko.app/Contents/MacOS/Lisko
+          cat <<EOF > dist/Lisko.app/Contents/Info.plist
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Lisko</string>
+            <key>CFBundleExecutable</key><string>Lisko</string>
+            <key>CFBundleIdentifier</key><string>org.lisko.player</string>
+            <key>CFBundleVersion</key><string>0.1.0</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          EOF
+          hdiutil create -volname "Lisko" -srcfolder dist/Lisko.app -ov -format UDZO \${{ matrix.artifact }}
+
+      - name: Package Linux tarball + desktop entry
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist/lisko
+          cp target/\${{ matrix.target }}/release/lisko-player dist/lisko/lisko
+          cat <<EOF > dist/lisko/lisko.desktop
+          [Desktop Entry]
+          Type=Application
+          Name=Lisko
+          Comment=Cross-platform Rust media player
+          Exec=lisko %U
+          Categories=AudioVideo;Player;Video;
+          Terminal=false
+          EOF
+          tar -czf \${{ matrix.artifact }} -C dist lisko
+
+      - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
           name: \${{ matrix.artifact }}
-          path: target/\${{ matrix.target }}/release/lisko-player*
+          path: \${{ matrix.artifact }}
+`,
+  },
+  {
+    path: 'scripts/install-windows.ps1',
+    language: 'shell',
+    category: 'UI & Build',
+    summary: 'One-command Windows installer script: installs Rust & dependencies, compiles Lisko, and adds a Start Menu shortcut.',
+    content: `#Requires -Version 5.1
+$ErrorActionPreference = "Stop"
+
+Write-Host "==> Lisko Installer for Windows" -ForegroundColor Cyan
+
+# 1. Install Rust toolchain if missing
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+    Write-Host "Installing Rust via winget..."
+    winget install --id Rustlang.Rustup -e --accept-source-agreements --accept-package-agreements
+    $env:Path += ";$env:USERPROFILE\.cargo\bin"
+}
+
+# 2. Check Visual Studio C++ Build Tools & vcpkg
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+    winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements
+}
+
+$VcpkgRoot = if ($env:VCPKG_ROOT) { $env:VCPKG_ROOT } else { "C:\vcpkg" }
+if (-not (Test-Path $VcpkgRoot)) {
+    Write-Host "Cloning vcpkg to $VcpkgRoot..."
+    git clone https://github.com/microsoft/vcpkg.git $VcpkgRoot
+    & "$VcpkgRoot\bootstrap-vcpkg.bat"
+}
+
+Write-Host "Installing FFmpeg via vcpkg (first run may take several minutes)..."
+& "$VcpkgRoot\vcpkg.exe" install ffmpeg:x64-windows
+$env:VCPKG_ROOT = $VcpkgRoot
+
+# 3. Compile optimized release binary
+Write-Host "Building Lisko (release)..."
+cargo build --release
+
+# 4. Install to %LOCALAPPDATA%\Lisko and create Start Menu shortcut
+$InstallDir = "$env:LOCALAPPDATA\Lisko"
+New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+Copy-Item "target\release\lisko-player.exe" "$InstallDir\Lisko.exe" -Force
+Copy-Item "$VcpkgRoot\installed\x64-windows\bin\*.dll" $InstallDir -Force -ErrorAction SilentlyContinue
+
+$WshShell = New-Object -ComObject WScript.Shell
+$ShortcutPath = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Lisko.lnk"
+$Shortcut = $WshShell.CreateShortcut($ShortcutPath)
+$Shortcut.TargetPath = "$InstallDir\Lisko.exe"
+$Shortcut.WorkingDirectory = $InstallDir
+$Shortcut.Description = "Lisko Media Player"
+$Shortcut.Save()
+
+Write-Host "Installed Lisko to $InstallDir\Lisko.exe and added Start Menu shortcut." -ForegroundColor Green
+`,
+  },
+  {
+    path: 'scripts/install-macos.sh',
+    language: 'shell',
+    category: 'UI & Build',
+    summary: 'One-command macOS installer script: installs Homebrew FFmpeg & Rust, builds Lisko.app, and moves it to /Applications.',
+    content: `#!/usr/bin/env bash
+set -euo pipefail
+
+echo "==> Lisko Installer for macOS"
+
+if ! command -v brew >/dev/null 2>&1; then
+  echo "Homebrew is required. Install it from https://brew.sh and re-run this script."
+  exit 1
+fi
+
+echo "Installing FFmpeg and pkg-config..."
+brew install ffmpeg pkg-config
+
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "Installing Rust via rustup..."
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+  source "$HOME/.cargo/env"
+fi
+
+echo "Building Lisko (release)..."
+cargo build --release
+
+echo "Bundling /Applications/Lisko.app..."
+APP_DIR="/Applications/Lisko.app"
+rm -rf "$APP_DIR"
+mkdir -p "$APP_DIR/Contents/MacOS"
+cp target/release/lisko-player "$APP_DIR/Contents/MacOS/Lisko"
+chmod +x "$APP_DIR/Contents/MacOS/Lisko"
+
+cat <<EOF > "$APP_DIR/Contents/Info.plist"
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>Lisko</string>
+  <key>CFBundleExecutable</key><string>Lisko</string>
+  <key>CFBundleIdentifier</key><string>org.lisko.player</string>
+  <key>CFBundleVersion</key><string>0.1.0</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+EOF
+
+echo "Installed Lisko to /Applications/Lisko.app"
+`,
+  },
+  {
+    path: 'scripts/install-linux.sh',
+    language: 'shell',
+    category: 'UI & Build',
+    summary: 'One-command Linux installer script for Ubuntu/Debian, Fedora, and Arch: installs deps, builds Lisko, and adds a desktop launcher.',
+    content: `#!/usr/bin/env bash
+set -euo pipefail
+
+echo "==> Lisko Installer for Linux"
+
+if command -v apt-get >/dev/null 2>&1; then
+  sudo apt-get update
+  sudo apt-get install -y build-essential pkg-config clang \\
+    libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \\
+    libasound2-dev libxkbcommon-dev libwayland-dev
+elif command -v dnf >/dev/null 2>&1; then
+  sudo dnf install -y gcc clang pkg-config ffmpeg-devel alsa-lib-devel libxkbcommon-devel wayland-devel
+elif command -v pacman >/dev/null 2>&1; then
+  sudo pacman -S --needed base-devel clang pkgconf ffmpeg alsa-lib libxkbcommon wayland
+else
+  echo "Install FFmpeg dev libraries, pkg-config, clang, and ALSA/Wayland dev packages manually."
+fi
+
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "Installing Rust via rustup..."
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+  source "$HOME/.cargo/env"
+fi
+
+echo "Building Lisko (release)..."
+cargo build --release
+
+sudo install -Dm755 target/release/lisko-player /usr/local/bin/lisko
+
+mkdir -p "$HOME/.local/share/applications"
+cat <<EOF > "$HOME/.local/share/applications/lisko.desktop"
+[Desktop Entry]
+Type=Application
+Name=Lisko
+Comment=Cross-platform Rust media player
+Exec=/usr/local/bin/lisko %U
+Categories=AudioVideo;Player;Video;
+Terminal=false
+EOF
+
+echo "Installed Lisko to /usr/local/bin/lisko and added desktop launcher."
 `,
   },
   {

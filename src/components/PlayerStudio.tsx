@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { DEMO_SIGNAL_TRACKS, EQ_BANDS, EQ_PRESETS, type DemoSignalTrack } from '../utils/demoMedia';
+import { THEME_MAP, type ThemeId } from '../theme';
 import {
   DEMO_SUBTITLE_SRT,
   findActiveCue,
@@ -113,11 +114,12 @@ function inferExtLabel(name: string): string {
 }
 
 interface PlayerStudioProps {
+  themeId: ThemeId;
   onDownloadZip: () => void;
   onOpenRustSource: () => void;
 }
 
-export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioProps) {
+export function PlayerStudio({ themeId, onDownloadZip, onOpenRustSource }: PlayerStudioProps) {
   const [queue, setQueue] = useState<PlaylistItem[]>(() => buildInitialQueue());
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -503,8 +505,12 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
         const x = i * (barWidth + gap);
         const y = height - barHeight;
 
-        const alpha = isPlaying ? 0.35 + shaped * 0.6 : 0.16;
-        ctx2d.fillStyle = shaped > 0.68 ? `rgba(232, 106, 51, ${alpha})` : `rgba(230, 231, 235, ${alpha})`;
+        const spec = THEME_MAP[themeId];
+        ctx2d.fillStyle = !isPlaying
+          ? spec.barIdle
+          : shaped > 0.68
+            ? spec.barPeak
+            : spec.barBase;
         ctx2d.fillRect(x, y, barWidth, barHeight);
       }
 
@@ -513,7 +519,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
 
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [isPlaying, currentItem?.kind]);
+  }, [isPlaying, currentItem?.kind, themeId]);
 
   // Reset poster error & metadata when track changes
   useEffect(() => {
@@ -744,15 +750,17 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
       canvas.height = 720;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
-      ctx.fillStyle = '#0B0C0F';
+      const spec = THEME_MAP[themeId];
+      ctx.fillStyle = spec.canvasBg;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(spectrumCanvasRef.current, 64, 520, 1152, 140);
-      ctx.fillStyle = '#E6E7EB';
+      ctx.fillStyle = spec.textColor;
       ctx.font = '600 32px sans-serif';
       ctx.fillText(currentItem?.title ?? 'Lisko', 64, 120);
-      ctx.fillStyle = '#9BA1AE';
+      ctx.globalAlpha = 0.7;
       ctx.font = '400 20px monospace';
       ctx.fillText(formatTimecode(currentTime), 64, 160);
+      ctx.globalAlpha = 1;
     }
     canvas.toBlob((blob) => {
       if (!blob) return;
@@ -764,7 +772,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       showToast('Saved PNG frame snapshot');
     }, 'image/png');
-  }, [currentItem, currentTime, picture, showToast]);
+  }, [currentItem, currentTime, picture, showToast, themeId]);
 
   const toggleFullscreen = useCallback(() => {
     if (!stageRef.current) return;
@@ -901,24 +909,24 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
       {/* Compact studio intro row */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="space-y-1.5 max-w-2xl">
-          <h1 className="text-[clamp(1.65rem,2.6vw,2.35rem)] font-semibold tracking-tight text-white leading-[1.12]">
+          <h1 className="text-[clamp(1.65rem,2.6vw,2.35rem)] font-semibold tracking-tight text-[var(--text-primary)] leading-[1.12]">
             Zero-bloat playback built in Rust.
           </h1>
-          <p className="text-sm text-[#9BA1AE] leading-relaxed">
+          <p className="text-sm text-[var(--text-muted)] leading-relaxed">
             Play local video, lossless audio, and SRT/VTT subtitles right here with a live 10-band EQ—or grab the complete Windows, macOS, and Linux Rust source crate for native MKV, HEVC, AV1, and HDR playback.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-[#0B0C0F] bg-[#F4F5F7] hover:bg-white rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[var(--bg-canvas)] bg-[var(--text-primary)] hover:opacity-90 rounded-md transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
           >
             <FolderOpen className="w-3.5 h-3.5" />
             Open Media
           </button>
           <button
             onClick={() => setShowUrlModal(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-[#E6E7EB] bg-[#161920] hover:bg-[#1E222B] border border-white/[0.08] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-[var(--text-primary)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Link2 className="w-3.5 h-3.5" />
             Open URL
@@ -945,8 +953,8 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
             setIsDragOver(false);
             if (e.dataTransfer.files?.length) ingestFiles(e.dataTransfer.files);
           }}
-          className={`flex flex-col bg-[#111318] border rounded-xl overflow-hidden transition-colors ${
-            isDragOver ? 'border-[#E86A33]' : 'border-white/[0.08]'
+          className={`flex flex-col bg-[var(--bg-surface)] border rounded-xl overflow-hidden transition-colors ${
+            isDragOver ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)]'
           }`}
         >
           {/* Video / Visual viewport */}
@@ -956,7 +964,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
               if ((e.target as HTMLElement).closest('button')) return;
               togglePlay();
             }}
-            className="relative flex-1 min-h-[340px] sm:min-h-[430px] lg:min-h-[480px] bg-[#07080A] flex items-center justify-center overflow-hidden cursor-pointer select-none"
+            className="relative flex-1 min-h-[340px] sm:min-h-[430px] lg:min-h-[480px] bg-[var(--bg-stage)] flex items-center justify-center overflow-hidden cursor-pointer select-none"
           >
             {/* Video Element */}
             {currentItem?.kind === 'video' && currentItem.src && (
@@ -1057,7 +1065,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                     className="w-full h-full object-cover transition-transform duration-700"
                   />
                 ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-[#12151D] via-[#0B0C0F] to-[#1A1412]" />
+                  <div className="w-full h-full bg-[var(--bg-stage)]" />
                 )}
 
                 {/* Measured dark scrim for legibility */}
@@ -1115,7 +1123,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                 type="button"
                 aria-label="Play media"
                 onClick={togglePlay}
-                className="relative z-20 w-16 h-16 rounded-full bg-black/60 hover:bg-[#E86A33] text-white border border-white/20 flex items-center justify-center transition-colors duration-150 cursor-pointer"
+                className="relative z-20 w-16 h-16 rounded-full bg-black/60 hover:bg-[var(--accent)] hover:text-[var(--accent-fg)] text-white border border-white/20 flex items-center justify-center transition-colors duration-150 cursor-pointer"
               >
                 <Play className="w-7 h-7 ml-1 fill-current" />
               </button>
@@ -1123,31 +1131,31 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
 
             {/* Drag overlay */}
             {isDragOver && (
-              <div className="absolute inset-0 z-30 bg-[#0B0C0F]/88 flex flex-col items-center justify-center gap-3 text-center px-6">
-                <Upload className="w-10 h-10 text-[#E86A33]" />
+              <div className="absolute inset-0 z-30 bg-black/85 flex flex-col items-center justify-center gap-3 text-center px-6">
+                <Upload className="w-10 h-10 text-[var(--accent)]" />
                 <p className="text-lg font-semibold text-white">Drop media or subtitle files</p>
-                <p className="text-xs text-[#9BA1AE]">MP4, WebM, MOV, MP3, FLAC, WAV, OGG, SRT, VTT</p>
+                <p className="text-xs text-white/70">MP4, WebM, MOV, MP3, FLAC, WAV, OGG, SRT, VTT</p>
               </div>
             )}
 
             {/* Format fallback / error panel */}
             {mediaError && (
-              <div className="absolute inset-0 z-30 bg-[#0B0C0F]/92 flex flex-col items-center justify-center gap-4 text-center px-6">
+              <div className="absolute inset-0 z-30 bg-black/90 flex flex-col items-center justify-center gap-4 text-center px-6">
                 <p className="text-base font-semibold text-white max-w-md">
                   Codec requires native decoding
                 </p>
-                <p className="text-sm text-[#9BA1AE] max-w-md leading-relaxed">{mediaError}</p>
+                <p className="text-sm text-white/75 max-w-md leading-relaxed">{mediaError}</p>
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
                     onClick={onDownloadZip}
-                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-[#E86A33] hover:bg-[#F07B47] rounded-md transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[var(--accent-fg)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-md transition-colors cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
                     Download Rust Source
                   </button>
                   <button
                     onClick={onOpenRustSource}
-                    className="px-4 py-2 text-xs font-medium text-[#E6E7EB] bg-[#181B22] hover:bg-[#222630] rounded-md transition-colors cursor-pointer"
+                    className="px-4 py-2 text-xs font-medium text-white bg-white/10 hover:bg-white/20 rounded-md transition-colors cursor-pointer"
                   >
                     Inspect Architecture
                   </button>
@@ -1157,17 +1165,17 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
 
             {/* Toast feedback */}
             {toast && (
-              <div className="pointer-events-none absolute top-4 right-4 z-30 px-3 py-1.5 rounded bg-black/82 border border-white/10 text-xs text-[#E6E7EB] font-medium">
+              <div className="pointer-events-none absolute top-4 right-4 z-30 px-3 py-1.5 rounded bg-black/82 border border-white/10 text-xs text-white font-medium">
                 {toast}
               </div>
             )}
           </div>
 
           {/* Transport Bar */}
-          <div className="bg-[#111318] border-t border-white/[0.08] px-4 sm:px-5 pt-3 pb-4 space-y-3">
+          <div className="bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] px-4 sm:px-5 pt-3 pb-4 space-y-3">
             {/* Scrubber with A-B loop marker and hover time preview */}
             <div className="flex items-center gap-3">
-              <span className="font-mono text-xs text-[#E6E7EB] tabular-nums w-12 shrink-0">
+              <span className="font-mono text-xs text-[var(--text-primary)] tabular-nums w-12 shrink-0">
                 {formatTimecode(currentTime)}
               </span>
 
@@ -1192,11 +1200,11 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                 onMouseLeave={() => setHoverSeek(null)}
                 className="relative flex-1 h-5 flex items-center cursor-pointer group"
               >
-                <div className="w-full h-1.5 rounded-full bg-white/[0.12] overflow-hidden relative">
+                <div className="w-full h-1.5 rounded-full bg-[var(--slider-track)] overflow-hidden relative">
                   {/* A-B loop highlight */}
                   {loopA !== null && duration > 0 && (
                     <div
-                      className="absolute top-0 bottom-0 bg-[#E86A33]/30"
+                      className="absolute top-0 bottom-0 bg-[var(--accent-soft)]"
                       style={{
                         left: `${(loopA / duration) * 100}%`,
                         width:
@@ -1207,17 +1215,17 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                     />
                   )}
                   <div
-                    className="h-full bg-[#E86A33] rounded-full"
+                    className="h-full bg-[var(--accent)] rounded-full"
                     style={{ width: `${progressPct}%` }}
                   />
                 </div>
                 <div
-                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white border-2 border-[#E86A33] opacity-0 group-hover:opacity-100 transition-opacity"
+                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-[var(--slider-thumb-bg)] border-2 border-[var(--accent)] opacity-0 group-hover:opacity-100 transition-opacity"
                   style={{ left: `${progressPct}%` }}
                 />
                 {hoverSeek && (
                   <div
-                    className="pointer-events-none absolute -top-7 -translate-x-1/2 px-1.5 py-0.5 rounded bg-black/90 border border-white/10 font-mono text-[11px] text-white tabular-nums"
+                    className="pointer-events-none absolute -top-7 -translate-x-1/2 px-1.5 py-0.5 rounded bg-[var(--bg-surface-alt)] border border-[var(--border-strong)] font-mono text-[11px] text-[var(--text-primary)] tabular-nums"
                     style={{ left: `${hoverSeek.pct}%` }}
                   >
                     {formatTimecode(hoverSeek.secs)}
@@ -1225,7 +1233,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                 )}
               </div>
 
-              <span className="font-mono text-xs text-[#8D93A1] tabular-nums w-12 text-right shrink-0">
+              <span className="font-mono text-xs text-[var(--text-muted)] tabular-nums w-12 text-right shrink-0">
                 {formatTimecode(duration)}
               </span>
             </div>
@@ -1238,7 +1246,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                   onClick={playPrev}
                   title="Previous track"
                   aria-label="Previous track"
-                  className="w-9 h-9 rounded-md flex items-center justify-center text-[#C5C9D3] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  className="w-9 h-9 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                 >
                   <SkipBack className="w-4 h-4" />
                 </button>
@@ -1246,7 +1254,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                   onClick={() => stepFrame(-1)}
                   title="Step frame back (,)"
                   aria-label="Step frame back"
-                  className="w-8 h-9 rounded-md flex items-center justify-center text-[#9BA1AE] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  className="w-8 h-9 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -1254,7 +1262,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                   onClick={togglePlay}
                   title="Play / Pause (Space)"
                   aria-label={isPlaying ? 'Pause' : 'Play'}
-                  className="w-10 h-10 rounded-full flex items-center justify-center bg-[#E86A33] hover:bg-[#F07B47] text-white transition-colors cursor-pointer"
+                  className="w-10 h-10 rounded-full flex items-center justify-center bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] transition-colors cursor-pointer"
                 >
                   {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 ml-0.5 fill-current" />}
                 </button>
@@ -1262,7 +1270,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                   onClick={() => stepFrame(1)}
                   title="Step frame forward (.)"
                   aria-label="Step frame forward"
-                  className="w-8 h-9 rounded-md flex items-center justify-center text-[#9BA1AE] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  className="w-8 h-9 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -1270,21 +1278,21 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                   onClick={playNext}
                   title="Next track"
                   aria-label="Next track"
-                  className="w-9 h-9 rounded-md flex items-center justify-center text-[#C5C9D3] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  className="w-9 h-9 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                 >
                   <SkipForward className="w-4 h-4" />
                 </button>
 
                 {/* Volume */}
-                <div className="flex items-center gap-2 ml-2 pl-2 border-l border-white/[0.08]">
+                <div className="flex items-center gap-2 ml-2 pl-2 border-l border-[var(--border-subtle)]">
                   <button
                     onClick={() => setMuted((m) => !m)}
                     title="Mute (M)"
                     aria-label={muted ? 'Unmute' : 'Mute'}
-                    className="w-8 h-8 rounded-md flex items-center justify-center text-[#C5C9D3] hover:text-white transition-colors cursor-pointer"
+                    className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                   >
                     {muted || volume === 0 ? (
-                      <VolumeX className="w-4 h-4 text-[#E86A33]" />
+                      <VolumeX className="w-4 h-4 text-[var(--accent-text)]" />
                     ) : (
                       <Volume2 className="w-4 h-4" />
                     )}
@@ -1312,7 +1320,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                   aria-label="Playback speed"
                   value={speed}
                   onChange={(e) => setSpeed(Number(e.target.value))}
-                  className="h-8 px-2 rounded-md bg-[#181B22] border border-white/[0.08] text-xs font-mono tabular-nums text-[#E6E7EB] hover:border-white/20 cursor-pointer"
+                  className="h-8 px-2 rounded-md bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] text-xs font-mono tabular-nums text-[var(--text-primary)] hover:border-[var(--border-strong)] cursor-pointer"
                 >
                   {SPEED_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>
@@ -1326,8 +1334,8 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                   title="Set A–B Loop"
                   className={`h-8 px-2.5 rounded-md text-xs font-mono whitespace-nowrap transition-colors cursor-pointer ${
                     loopA !== null
-                      ? 'bg-[#E86A33]/20 text-[#F4A582]'
-                      : 'text-[#9BA1AE] hover:text-white hover:bg-white/[0.06]'
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                   }`}
                 >
                   {loopA !== null && loopB !== null ? 'A–B' : loopA !== null ? 'A…' : 'A–B'}
@@ -1338,7 +1346,9 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                   title="Shuffle"
                   aria-label="Toggle shuffle"
                   className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
-                    shuffle ? 'text-[#E86A33] bg-[#E86A33]/15' : 'text-[#9BA1AE] hover:text-white hover:bg-white/[0.06]'
+                    shuffle
+                      ? 'text-[var(--accent-text)] bg-[var(--accent-soft)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                   }`}
                 >
                   <Shuffle className="w-3.5 h-3.5" />
@@ -1352,8 +1362,8 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                   aria-label={`Repeat mode ${repeatMode}`}
                   className={`h-8 px-2 rounded-md inline-flex items-center gap-1 text-[11px] font-mono transition-colors cursor-pointer ${
                     repeatMode !== 'off'
-                      ? 'text-[#E86A33] bg-[#E86A33]/15'
-                      : 'text-[#9BA1AE] hover:text-white hover:bg-white/[0.06]'
+                      ? 'text-[var(--accent-text)] bg-[var(--accent-soft)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                   }`}
                 >
                   <Repeat className="w-3.5 h-3.5" />
@@ -1366,8 +1376,8 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                   aria-label="Toggle subtitles"
                   className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                     subtitlesEnabled
-                      ? 'text-[#E86A33] bg-[#E86A33]/15'
-                      : 'text-[#9BA1AE] hover:text-white hover:bg-white/[0.06]'
+                      ? 'text-[var(--accent-text)] bg-[var(--accent-soft)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                   }`}
                 >
                   <Subtitles className="w-3.5 h-3.5" />
@@ -1377,7 +1387,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                   onClick={handleSnapshot}
                   title="Save frame PNG (S)"
                   aria-label="Save frame snapshot"
-                  className="w-8 h-8 rounded-md flex items-center justify-center text-[#9BA1AE] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                 >
                   <Camera className="w-3.5 h-3.5" />
                 </button>
@@ -1386,7 +1396,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                   onClick={togglePiP}
                   title="Picture in Picture"
                   aria-label="Picture in Picture"
-                  className="w-8 h-8 rounded-md flex items-center justify-center text-[#9BA1AE] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                 >
                   <PictureInPicture2 className="w-3.5 h-3.5" />
                 </button>
@@ -1397,8 +1407,8 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                   aria-label="Toggle studio panel"
                   className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                     drawerOpen
-                      ? 'text-white bg-white/[0.08]'
-                      : 'text-[#9BA1AE] hover:text-white hover:bg-white/[0.06]'
+                      ? 'text-[var(--text-primary)] bg-[var(--bg-hover)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                   }`}
                 >
                   <Sliders className="w-3.5 h-3.5" />
@@ -1408,7 +1418,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                   onClick={toggleFullscreen}
                   title="Fullscreen (F)"
                   aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-                  className="w-8 h-8 rounded-md flex items-center justify-center text-[#9BA1AE] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                 >
                   {isFullscreen ? (
                     <Minimize2 className="w-3.5 h-3.5" />
@@ -1423,9 +1433,9 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
 
         {/* Right: Studio Panel (Queue / 10-band EQ / Picture / Subtitles) */}
         {drawerOpen && (
-          <aside className="bg-[#111318] border border-white/[0.08] rounded-xl flex flex-col overflow-hidden max-h-[640px]">
+          <aside className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl flex flex-col overflow-hidden max-h-[640px]">
             {/* Tab bar */}
-            <div className="grid grid-cols-4 border-b border-white/[0.08] bg-[#0E1015]">
+            <div className="grid grid-cols-4 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-alt)]">
               {(
                 [
                   { id: 'queue', label: 'Queue', icon: ListMusic },
@@ -1439,8 +1449,8 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                   onClick={() => setDrawerTab(id)}
                   className={`h-11 inline-flex items-center justify-center gap-1.5 text-xs font-medium whitespace-nowrap transition-colors border-b-2 cursor-pointer ${
                     drawerTab === id
-                      ? 'text-white border-[#E86A33] bg-[#14171E]'
-                      : 'text-[#8D93A1] border-transparent hover:text-[#E6E7EB]'
+                      ? 'text-[var(--text-primary)] border-[var(--accent)] bg-[var(--bg-surface)]'
+                      : 'text-[var(--text-muted)] border-transparent hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -1454,26 +1464,26 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
               {drawerTab === 'queue' && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs text-[#9BA1AE] font-mono tabular-nums">
+                    <span className="text-xs text-[var(--text-muted)] font-mono tabular-nums">
                       {queue.length} {queue.length === 1 ? 'item' : 'items'}
                     </span>
                     <button
                       onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[#E86A33] hover:text-[#F07B47] cursor-pointer"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-text)] hover:opacity-80 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Add files
                     </button>
                   </div>
 
-                  <div className="divide-y divide-white/[0.06] border-t border-b border-white/[0.06]">
+                  <div className="divide-y divide-[var(--border-subtle)] border-t border-b border-[var(--border-subtle)]">
                     {queue.map((item, idx) => {
                       const active = idx === currentIndex;
                       return (
                         <div
                           key={item.id}
                           className={`group flex items-center gap-3 py-2.5 px-2 -mx-2 rounded-md transition-colors ${
-                            active ? 'bg-white/[0.06]' : 'hover:bg-white/[0.03]'
+                            active ? 'bg-[var(--bg-elevated)]' : 'hover:bg-[var(--bg-hover)]'
                           }`}
                         >
                           <button
@@ -1482,12 +1492,12 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                           >
                             <p
                               className={`text-sm truncate font-medium ${
-                                active ? 'text-[#F4A582]' : 'text-[#E6E7EB]'
+                                active ? 'text-[var(--accent-text)] font-semibold' : 'text-[var(--text-primary)]'
                               }`}
                             >
                               {item.title}
                             </p>
-                            <p className="text-xs text-[#8D93A1] truncate font-mono tabular-nums mt-0.5">
+                            <p className="text-xs text-[var(--text-muted)] truncate font-mono tabular-nums mt-0.5">
                               {item.container}
                               {item.fileSizeBytes ? ` · ${formatBytes(item.fileSizeBytes)}` : ''}
                               {item.durationSecs > 0 ? ` · ${formatTimecode(item.durationSecs)}` : ''}
@@ -1501,7 +1511,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                                 else if (idx === currentIndex) setCurrentIndex(0);
                               }}
                               aria-label={`Remove ${item.title}`}
-                              className="w-7 h-7 rounded flex items-center justify-center text-[#6F7685] hover:text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                              className="w-7 h-7 rounded flex items-center justify-center text-[var(--text-subtle)] hover:text-[var(--text-primary)] opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1514,16 +1524,16 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                   {/* Active stream technical summary */}
                   {currentItem && (
                     <div className="pt-2 space-y-2 text-xs">
-                      <p className="text-[#9BA1AE] font-medium">Current Stream</p>
+                      <p className="text-[var(--text-muted)] font-medium">Current Stream</p>
                       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 font-mono tabular-nums">
-                        <dt className="text-[#6F7685]">Container</dt>
-                        <dd className="text-[#E6E7EB] text-right truncate">{currentItem.container}</dd>
-                        <dt className="text-[#6F7685]">Video</dt>
-                        <dd className="text-[#E6E7EB] text-right truncate">{currentItem.videoCodec}</dd>
-                        <dt className="text-[#6F7685]">Audio</dt>
-                        <dd className="text-[#E6E7EB] text-right truncate">{currentItem.audioCodec}</dd>
-                        <dt className="text-[#6F7685]">Resolution</dt>
-                        <dd className="text-[#E6E7EB] text-right">
+                        <dt className="text-[var(--text-subtle)]">Container</dt>
+                        <dd className="text-[var(--text-primary)] text-right truncate">{currentItem.container}</dd>
+                        <dt className="text-[var(--text-subtle)]">Video</dt>
+                        <dd className="text-[var(--text-primary)] text-right truncate">{currentItem.videoCodec}</dd>
+                        <dt className="text-[var(--text-subtle)]">Audio</dt>
+                        <dd className="text-[var(--text-primary)] text-right truncate">{currentItem.audioCodec}</dd>
+                        <dt className="text-[var(--text-subtle)]">Resolution</dt>
+                        <dd className="text-[var(--text-primary)] text-right">
                           {detectedDims ?? currentItem.resolution}
                         </dd>
                       </dl>
@@ -1535,13 +1545,13 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
               {drawerTab === 'eq' && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-[#E6E7EB]">10-Band Parametric EQ</span>
+                    <span className="text-xs font-medium text-[var(--text-primary)]">10-Band Parametric EQ</span>
                     <button
                       onClick={() => {
                         setEqBands([...EQ_PRESETS.Flat]);
                         setActiveEqPreset('Flat');
                       }}
-                      className="inline-flex items-center gap-1 text-xs text-[#9BA1AE] hover:text-white cursor-pointer"
+                      className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                     >
                       <RotateCcw className="w-3 h-3" />
                       Reset
@@ -1558,8 +1568,8 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                         }}
                         className={`py-1.5 px-2 text-xs rounded-md font-medium transition-colors cursor-pointer ${
                           activeEqPreset === preset
-                            ? 'bg-[#E86A33] text-white'
-                            : 'bg-[#181B22] text-[#C5C9D3] hover:bg-[#20242E]'
+                            ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
+                            : 'bg-[var(--bg-surface-alt)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)]'
                         }`}
                       >
                         {preset}
@@ -1570,7 +1580,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                   <div className="space-y-2.5 pt-1">
                     {EQ_BANDS.map((band, idx) => (
                       <div key={band.freq} className="grid grid-cols-[38px_1fr_42px] items-center gap-2.5">
-                        <span className="font-mono text-[11px] text-[#8D93A1] tabular-nums">
+                        <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
                           {band.label}Hz
                         </span>
                         <input
@@ -1587,7 +1597,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                           }}
                           className="kestrel-slider w-full"
                         />
-                        <span className="font-mono text-[11px] text-[#E6E7EB] tabular-nums text-right">
+                        <span className="font-mono text-[11px] text-[var(--text-primary)] tabular-nums text-right">
                           {eqBands[idx] > 0 ? `+${eqBands[idx].toFixed(1)}` : eqBands[idx].toFixed(1)}
                         </span>
                       </div>
@@ -1599,10 +1609,10 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
               {drawerTab === 'picture' && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-[#E6E7EB]">Color & Framing</span>
+                    <span className="text-xs font-medium text-[var(--text-primary)]">Color & Framing</span>
                     <button
                       onClick={() => setPicture(DEFAULT_PICTURE)}
-                      className="inline-flex items-center gap-1 text-xs text-[#9BA1AE] hover:text-white cursor-pointer"
+                      className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                     >
                       <RotateCcw className="w-3 h-3" />
                       Reset
@@ -1620,8 +1630,8 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                     ).map((ctrl) => (
                       <div key={ctrl.key} className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs">
-                          <span className="text-[#9BA1AE]">{ctrl.label}</span>
-                          <span className="font-mono tabular-nums text-[#E6E7EB]">
+                          <span className="text-[var(--text-muted)]">{ctrl.label}</span>
+                          <span className="font-mono tabular-nums text-[var(--text-primary)]">
                             {picture[ctrl.key]}
                             {ctrl.unit}
                           </span>
@@ -1643,8 +1653,8 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                     ))}
                   </div>
 
-                  <div className="pt-2 space-y-2 border-t border-white/[0.06]">
-                    <span className="text-xs text-[#9BA1AE] block">Aspect Ratio</span>
+                  <div className="pt-2 space-y-2 border-t border-[var(--border-subtle)]">
+                    <span className="text-xs text-[var(--text-muted)] block">Aspect Ratio</span>
                     <div className="grid grid-cols-5 gap-1">
                       {(['fit', 'fill', '16/9', '4/3', '21/9'] as AspectMode[]).map((mode) => (
                         <button
@@ -1652,8 +1662,8 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                           onClick={() => setPicture((prev) => ({ ...prev, aspect: mode }))}
                           className={`py-1.5 text-[11px] font-mono rounded transition-colors cursor-pointer ${
                             picture.aspect === mode
-                              ? 'bg-[#E86A33] text-white'
-                              : 'bg-[#181B22] text-[#C5C9D3] hover:bg-[#20242E]'
+                              ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
+                              : 'bg-[var(--bg-surface-alt)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)]'
                           }`}
                         >
                           {mode === 'fit' ? 'Fit' : mode === 'fill' ? 'Fill' : mode.replace('/', ':')}
@@ -1662,8 +1672,8 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                     </div>
                   </div>
 
-                  <div className="pt-2 flex items-center justify-between border-t border-white/[0.06]">
-                    <span className="text-xs text-[#9BA1AE]">Rotation</span>
+                  <div className="pt-2 flex items-center justify-between border-t border-[var(--border-subtle)]">
+                    <span className="text-xs text-[var(--text-muted)]">Rotation</span>
                     <button
                       onClick={() =>
                         setPicture((prev) => ({
@@ -1671,7 +1681,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                           rotation: (prev.rotation + 90) % 360,
                         }))
                       }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#181B22] hover:bg-[#20242E] text-xs font-mono text-[#E6E7EB] cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--bg-surface-alt)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--text-primary)] cursor-pointer"
                     >
                       <RotateCw className="w-3.5 h-3.5" />
                       {picture.rotation}°
@@ -1683,15 +1693,15 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
               {drawerTab === 'subtitles' && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-[#E6E7EB] truncate">
+                    <span className="text-xs font-medium text-[var(--text-primary)] truncate">
                       {subtitleName}
                     </span>
                     <button
                       onClick={() => setSubtitlesEnabled((s) => !s)}
                       className={`px-2.5 py-1 text-xs rounded-md font-medium shrink-0 cursor-pointer ${
                         subtitlesEnabled
-                          ? 'bg-[#E86A33] text-white'
-                          : 'bg-[#181B22] text-[#9BA1AE]'
+                          ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
+                          : 'bg-[var(--bg-surface-alt)] text-[var(--text-muted)] border border-[var(--border-subtle)]'
                       }`}
                     >
                       {subtitlesEnabled ? 'Shown' : 'Hidden'}
@@ -1700,7 +1710,7 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
 
                   <button
                     onClick={() => subInputRef.current?.click()}
-                    className="w-full py-2 px-3 rounded-md bg-[#181B22] hover:bg-[#20242E] border border-white/[0.08] text-xs font-medium text-[#E6E7EB] inline-flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full py-2 px-3 rounded-md bg-[var(--bg-surface-alt)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     Load .SRT or .VTT file
@@ -1709,8 +1719,8 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                   <div className="space-y-3 pt-1">
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="text-[#9BA1AE]">Sync offset</span>
-                        <span className="font-mono tabular-nums text-[#E6E7EB]">
+                        <span className="text-[var(--text-muted)]">Sync offset</span>
+                        <span className="font-mono tabular-nums text-[var(--text-primary)]">
                           {subtitleDelayMs > 0 ? `+${subtitleDelayMs}` : subtitleDelayMs} ms
                         </span>
                       </div>
@@ -1727,8 +1737,8 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
 
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="text-[#9BA1AE]">Text scale</span>
-                        <span className="font-mono tabular-nums text-[#E6E7EB]">
+                        <span className="text-[var(--text-muted)]">Text scale</span>
+                        <span className="font-mono tabular-nums text-[var(--text-primary)]">
                           {Math.round(subtitleScale * 100)}%
                         </span>
                       </div>
@@ -1744,21 +1754,21 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
                     </div>
                   </div>
 
-                  <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
-                    <p className="text-xs text-[#9BA1AE]">
+                  <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
+                    <p className="text-xs text-[var(--text-muted)]">
                       Loaded cues ({subtitleCues.length})
                     </p>
-                    <div className="max-h-52 overflow-y-auto divide-y divide-white/[0.05]">
+                    <div className="max-h-52 overflow-y-auto divide-y divide-[var(--border-subtle)]">
                       {subtitleCues.map((cue, i) => (
                         <button
                           key={`${cue.startSecs}-${i}`}
                           onClick={() => seekTo(cue.startSecs)}
-                          className="w-full text-left py-2 hover:bg-white/[0.03] transition-colors cursor-pointer"
+                          className="w-full text-left py-2 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                         >
-                          <span className="font-mono text-[11px] text-[#E86A33] tabular-nums block">
+                          <span className="font-mono text-[11px] text-[var(--accent-text)] tabular-nums block">
                             {formatTimecode(cue.startSecs)} → {formatTimecode(cue.endSecs)}
                           </span>
-                          <span className="text-xs text-[#C5C9D3] line-clamp-2">{cue.text}</span>
+                          <span className="text-xs text-[var(--text-secondary)] line-clamp-2">{cue.text}</span>
                         </button>
                       ))}
                     </div>
@@ -1771,33 +1781,33 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
       </div>
 
       {/* Keyboard shortcut reference strip (clean unboxed hairline layout) */}
-      <div className="border-t border-white/[0.08] pt-5 flex flex-wrap items-center justify-between gap-4 text-xs text-[#8D93A1]">
+      <div className="border-t border-[var(--border-subtle)] pt-5 flex flex-wrap items-center justify-between gap-4 text-xs text-[var(--text-muted)]">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 font-mono">
           <span>
-            <kbd className="text-[#E6E7EB]">Space</kbd> Play / Pause
+            <kbd className="text-[var(--text-primary)] font-semibold">Space</kbd> Play / Pause
           </span>
           <span>
-            <kbd className="text-[#E6E7EB]">← →</kbd> Seek 5s
+            <kbd className="text-[var(--text-primary)] font-semibold">← →</kbd> Seek 5s
           </span>
           <span>
-            <kbd className="text-[#E6E7EB]">, .</kbd> Frame Step
+            <kbd className="text-[var(--text-primary)] font-semibold">, .</kbd> Frame Step
           </span>
           <span>
-            <kbd className="text-[#E6E7EB]">[ ]</kbd> Speed
+            <kbd className="text-[var(--text-primary)] font-semibold">[ ]</kbd> Speed
           </span>
           <span>
-            <kbd className="text-[#E6E7EB]">C</kbd> Subtitles
+            <kbd className="text-[var(--text-primary)] font-semibold">C</kbd> Subtitles
           </span>
           <span>
-            <kbd className="text-[#E6E7EB]">S</kbd> Snapshot
+            <kbd className="text-[var(--text-primary)] font-semibold">S</kbd> Snapshot
           </span>
           <span>
-            <kbd className="text-[#E6E7EB]">F</kbd> Fullscreen
+            <kbd className="text-[var(--text-primary)] font-semibold">F</kbd> Fullscreen
           </span>
         </div>
         <button
           onClick={onOpenRustSource}
-          className="text-xs font-medium text-[#E86A33] hover:text-[#F07B47] whitespace-nowrap cursor-pointer"
+          className="text-xs font-medium text-[var(--accent-text)] hover:opacity-80 whitespace-nowrap cursor-pointer"
         >
           View Rust engine source →
         </button>
@@ -1806,26 +1816,26 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
       {/* Open URL Modal */}
       {showUrlModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
           onClick={() => setShowUrlModal(false)}
         >
           <form
             onSubmit={handleOpenStreamUrl}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg bg-[#14171E] border border-white/[0.1] rounded-xl p-6 space-y-4"
+            className="w-full max-w-lg bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl p-6 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-semibold text-white">Open Media URL</h3>
+              <h3 className="text-lg font-semibold text-[var(--text-primary)]">Open Media URL</h3>
               <button
                 type="button"
                 onClick={() => setShowUrlModal(false)}
                 aria-label="Close dialog"
-                className="w-8 h-8 rounded-md flex items-center justify-center text-[#9BA1AE] hover:text-white hover:bg-white/[0.06] cursor-pointer"
+                className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-xs text-[#9BA1AE] leading-relaxed">
+            <p className="text-xs text-[var(--text-muted)] leading-relaxed">
               Paste a direct HTTP/HTTPS URL to an MP4, WebM, MP3, FLAC, WAV, or OGG stream. RTSP, RTMP, SMB, and encrypted HLS/DASH streams run in the native Rust binary.
             </p>
             <input
@@ -1835,19 +1845,19 @@ export function PlayerStudio({ onDownloadZip, onOpenRustSource }: PlayerStudioPr
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
               placeholder="https://example.com/sample.mp4"
-              className="w-full h-10 px-3 rounded-md bg-[#0B0C0F] border border-white/[0.12] text-sm text-white placeholder:text-[#6F7685] focus:border-[#E86A33] focus:outline-none"
+              className="w-full h-10 px-3 rounded-md bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-subtle)] focus:border-[var(--accent)] focus:outline-none"
             />
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setShowUrlModal(false)}
-                className="px-4 py-2 text-xs font-medium text-[#C5C9D3] hover:text-white rounded-md cursor-pointer"
+                className="px-4 py-2 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-md cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-medium text-white bg-[#E86A33] hover:bg-[#F07B47] rounded-md transition-colors cursor-pointer"
+                className="px-4 py-2 text-xs font-semibold text-[var(--accent-fg)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-md transition-colors cursor-pointer"
               >
                 Add & Play
               </button>

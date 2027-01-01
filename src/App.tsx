@@ -4,6 +4,9 @@ import { PlayerStudio } from './components/PlayerStudio';
 import { RustSourceExplorer } from './components/RustSourceExplorer';
 import { FormatMatrix } from './components/FormatMatrix';
 import { BuildsPanel } from './components/BuildsPanel';
+import { LiskoLogoMark } from './components/LiskoLogo';
+import { ThemeSwitcher } from './components/ThemeSwitcher';
+import { applyTheme, loadSavedTheme, type ThemeId } from './theme';
 import { downloadRustProjectZip } from './utils/zipDownload';
 
 type AppView = 'player' | 'source' | 'formats' | 'builds';
@@ -17,7 +20,12 @@ const NAV_ITEMS: Array<{ id: AppView; label: string }> = [
 
 export default function App() {
   const [view, setView] = useState<AppView>('player');
+  const [theme, setTheme] = useState<ThemeId>(() => loadSavedTheme());
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
 
   const handleDownloadZip = useCallback(() => {
     const result = downloadRustProjectZip();
@@ -32,23 +40,24 @@ export default function App() {
   }, [notice]);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0B0C0F] text-[#E6E7EB]">
+    <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors duration-200">
       {/* Top Bar Contract: exactly 3 zones separated by gap-8 */}
-      <header className="sticky top-0 z-40 h-16 bg-[#0B0C0F]/95 backdrop-blur-md border-b border-white/[0.08]">
+      <header className="sticky top-0 z-40 h-16 bg-[var(--bg-header)] backdrop-blur-md border-b border-[var(--border-subtle)]">
         <div className="mx-auto max-w-[1440px] h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-8">
-          {/* Zone 1: Single text element wordmark */}
+          {/* Zone 1: Brand mark & wordmark */}
           <button
             type="button"
             onClick={() => setView('player')}
-            className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Lisko
+            <LiskoLogoMark className="w-3.5 h-5 shrink-0" />
+            <span>Lisko</span>
           </button>
 
           {/* Zone 2: 4 clean single-line navigation links */}
           <nav
             aria-label="Primary navigation"
-            className="flex items-center gap-5 sm:gap-7 overflow-x-auto no-scrollbar"
+            className="flex items-center gap-5 sm:gap-7 overflow-x-auto"
           >
             {NAV_ITEMS.map((item) => {
               const active = view === item.id;
@@ -58,12 +67,14 @@ export default function App() {
                   type="button"
                   onClick={() => setView(item.id)}
                   className={`relative py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    active ? 'text-white' : 'text-[#8D93A1] hover:text-[#E6E7EB]'
+                    active
+                      ? 'text-[var(--text-primary)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   {item.label}
                   {active && (
-                    <span className="absolute left-0 right-0 -bottom-[1px] h-[2px] bg-[#E86A33]" />
+                    <span className="absolute left-0 right-0 -bottom-[1px] h-[2px] bg-[var(--accent)]" />
                   )}
                 </button>
               );
@@ -74,7 +85,7 @@ export default function App() {
           <button
             type="button"
             onClick={handleDownloadZip}
-            className="hidden sm:inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-[#E86A33] hover:bg-[#F07B47] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden sm:inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[var(--accent-fg)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             Download Source
@@ -82,10 +93,21 @@ export default function App() {
         </div>
       </header>
 
+      {/* Compact workspace toolbar hosting the 3-theme selector */}
+      <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+        <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs text-[var(--text-muted)]">
+            Theme
+          </span>
+          <ThemeSwitcher theme={theme} onChange={setTheme} />
+        </div>
+      </div>
+
       {/* Main viewport — keep PlayerStudio mounted so playback continues across tabs */}
       <main className="flex-1">
         <div className={view === 'player' ? 'block' : 'hidden'}>
           <PlayerStudio
+            themeId={theme}
             onDownloadZip={handleDownloadZip}
             onOpenRustSource={() => setView('source')}
           />
@@ -96,28 +118,28 @@ export default function App() {
       </main>
 
       {/* Quiet minimal footer */}
-      <footer className="border-t border-white/[0.08] py-5 px-4 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-[1440px] flex flex-wrap items-center justify-between gap-4 text-xs text-[#7D8494]">
+      <footer className="border-t border-[var(--border-subtle)] py-5 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-[1440px] flex flex-wrap items-center justify-between gap-4 text-xs text-[var(--text-muted)]">
           <span>Lisko · MIT / Apache-2.0 · Windows, macOS & Linux</span>
           <div className="flex items-center gap-5">
             <button
               type="button"
               onClick={() => setView('source')}
-              className="hover:text-[#E6E7EB] transition-colors cursor-pointer"
+              className="hover:text-[var(--text-primary)] transition-colors cursor-pointer"
             >
               Rust Source
             </button>
             <button
               type="button"
               onClick={() => setView('formats')}
-              className="hover:text-[#E6E7EB] transition-colors cursor-pointer"
+              className="hover:text-[var(--text-primary)] transition-colors cursor-pointer"
             >
               Format Matrix
             </button>
             <button
               type="button"
               onClick={() => setView('builds')}
-              className="hover:text-[#E6E7EB] transition-colors cursor-pointer"
+              className="hover:text-[var(--text-primary)] transition-colors cursor-pointer"
             >
               Build Guide
             </button>
@@ -129,7 +151,7 @@ export default function App() {
       {notice && (
         <div
           role="status"
-          className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg bg-[#181B22] border border-white/[0.12] text-xs font-medium text-white shadow-xl"
+          className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] shadow-xl"
         >
           {notice}
         </div>
