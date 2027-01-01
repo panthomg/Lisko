@@ -1,0 +1,139 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Download } from 'lucide-react';
+import { PlayerStudio } from './components/PlayerStudio';
+import { RustSourceExplorer } from './components/RustSourceExplorer';
+import { FormatMatrix } from './components/FormatMatrix';
+import { BuildsPanel } from './components/BuildsPanel';
+import { downloadRustProjectZip } from './utils/zipDownload';
+
+type AppView = 'player' | 'source' | 'formats' | 'builds';
+
+const NAV_ITEMS: Array<{ id: AppView; label: string }> = [
+  { id: 'player', label: 'Player' },
+  { id: 'source', label: 'Rust Source' },
+  { id: 'formats', label: 'Formats' },
+  { id: 'builds', label: 'Builds' },
+];
+
+export default function App() {
+  const [view, setView] = useState<AppView>('player');
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const handleDownloadZip = useCallback(() => {
+    const result = downloadRustProjectZip();
+    const kb = Math.max(1, Math.round(result.bytes / 1024));
+    setNotice(`Downloaded lisko-player-rust.zip (${result.fileCount} files · ${kb} KB)`);
+  }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [notice]);
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#0B0C0F] text-[#E6E7EB]">
+      {/* Top Bar Contract: exactly 3 zones separated by gap-8 */}
+      <header className="sticky top-0 z-40 h-16 bg-[#0B0C0F]/95 backdrop-blur-md border-b border-white/[0.08]">
+        <div className="mx-auto max-w-[1440px] h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-8">
+          {/* Zone 1: Single text element wordmark */}
+          <button
+            type="button"
+            onClick={() => setView('player')}
+            className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Lisko
+          </button>
+
+          {/* Zone 2: 4 clean single-line navigation links */}
+          <nav
+            aria-label="Primary navigation"
+            className="flex items-center gap-5 sm:gap-7 overflow-x-auto no-scrollbar"
+          >
+            {NAV_ITEMS.map((item) => {
+              const active = view === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setView(item.id)}
+                  className={`relative py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    active ? 'text-white' : 'text-[#8D93A1] hover:text-[#E6E7EB]'
+                  }`}
+                >
+                  {item.label}
+                  {active && (
+                    <span className="absolute left-0 right-0 -bottom-[1px] h-[2px] bg-[#E86A33]" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Zone 3: 1 primary action */}
+          <button
+            type="button"
+            onClick={handleDownloadZip}
+            className="hidden sm:inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-[#E86A33] hover:bg-[#F07B47] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Download Source
+          </button>
+        </div>
+      </header>
+
+      {/* Main viewport — keep PlayerStudio mounted so playback continues across tabs */}
+      <main className="flex-1">
+        <div className={view === 'player' ? 'block' : 'hidden'}>
+          <PlayerStudio
+            onDownloadZip={handleDownloadZip}
+            onOpenRustSource={() => setView('source')}
+          />
+        </div>
+        {view === 'source' && <RustSourceExplorer onDownloadZip={handleDownloadZip} />}
+        {view === 'formats' && <FormatMatrix />}
+        {view === 'builds' && <BuildsPanel onDownloadZip={handleDownloadZip} />}
+      </main>
+
+      {/* Quiet minimal footer */}
+      <footer className="border-t border-white/[0.08] py-5 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-[1440px] flex flex-wrap items-center justify-between gap-4 text-xs text-[#7D8494]">
+          <span>Lisko · MIT / Apache-2.0 · Windows, macOS & Linux</span>
+          <div className="flex items-center gap-5">
+            <button
+              type="button"
+              onClick={() => setView('source')}
+              className="hover:text-[#E6E7EB] transition-colors cursor-pointer"
+            >
+              Rust Source
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('formats')}
+              className="hover:text-[#E6E7EB] transition-colors cursor-pointer"
+            >
+              Format Matrix
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('builds')}
+              className="hover:text-[#E6E7EB] transition-colors cursor-pointer"
+            >
+              Build Guide
+            </button>
+          </div>
+        </div>
+      </footer>
+
+      {/* Download confirmation toast */}
+      {notice && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg bg-[#181B22] border border-white/[0.12] text-xs font-medium text-white shadow-xl"
+        >
+          {notice}
+        </div>
+      )}
+    </div>
+  );
+}
